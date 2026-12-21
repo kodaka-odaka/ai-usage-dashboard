@@ -2,7 +2,7 @@
 
 ChatGPT と Claude にどれだけ手伝ってもらっているかを、日別の数字で見るためのページ。
 
-- **Claude Code**：PCに残る記録（`~/.claude/projects`）から、1時間ごとに自動で集計する
+- **Claude Code**：PCに残る記録（`~/.claude/projects`）から、10分ごとに自動で集計する。ページの「最新を読み込む」ボタンでGitHub上の最新の数字を読み直せる
 - **claude.ai / ChatGPT のチャット**：各サービスの「データをエクスポート」で届くzipを、ダウンロードフォルダに置いておくと次の更新で取り込む（月1回くらい）。claude.aiはファイルの一覧（manifest〜.json）で届くので、その中の `conversations-000.zip` だけをブラウザで保存する（リンクは24時間有効・1回で切れることがある。コマンドからはCloudflareに止められるのでブラウザで開く）
 - 集計した**数字だけ**を `docs/data/usage.json` に書き、GitHubにpushする。GitHub Pagesの `docs/index.html` がそれを表示する
 
@@ -28,7 +28,7 @@ ChatGPT と Claude にどれだけ手伝ってもらっているかを、日別�
 | `update.py` | 集計して `docs/data/usage.json` を書き、変化があれば commit と push |
 | `config.json` | プランと月額、為替（1ドル=何円）、zipを探すフォルダ |
 | `prices.json` | Claude APIの料金表（API換算に使う）。料金が変わったらここを直す |
-| `setup_task.ps1` | Windowsのタスクスケジューラに「1時間ごとに update.py を実行」を登録する |
+| `setup_task.ps1` | Windowsのタスクスケジューラに「10分ごとに update.py を実行」を登録する（`-Minutes 60` で間隔を変えられる） |
 | `docs/index.html` | ダッシュボード本体 |
 | `state/update.log` | 実行ログ（うまく更新されないときはここを見る） |
 

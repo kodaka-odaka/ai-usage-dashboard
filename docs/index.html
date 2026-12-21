@@ -53,6 +53,12 @@ body { margin: 0; }
 .wrap { max-width: 960px; margin: 0 auto; }
 header h1 { font-size: 20px; margin: 0; font-weight: 700; }
 .sub { color: var(--text-secondary); font-size: 13px; margin: 2px 0 0; }
+.sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.reload {
+  font: inherit; font-size: 12px; padding: 2px 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+}
+.reload:disabled { color: var(--text-secondary); cursor: default; }
 .filters { display: flex; gap: 6px; margin: 20px 0 12px; flex-wrap: wrap; }
 .filters button {
   font: inherit; font-size: 13px; padding: 4px 14px; border-radius: 999px; cursor: pointer;
@@ -115,7 +121,7 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
 <main class="wrap">
   <header>
     <h1>AIにどれだけ手伝ってもらったか</h1>
-    <p class="sub" id="updated">読み込み中…</p>
+    <p class="sub"><span id="updated">読み込み中…</span><button type="button" id="reload" class="reload">最新を読み込む</button><span id="reload-status"></span></p>
   </header>
 
   <div class="filters" role="group" aria-label="期間">
@@ -161,7 +167,7 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
         <li>設定 → プライバシー → 「データをエクスポート」</li>
         <li>届いたメールからダウンロード。ファイルの一覧（manifest〜.json）が届いた場合は、その中の <b>conversations-000.zip</b> のリンクだけを開いて保存（ほかのファイルは不要。リンクは24時間で切れ、1回使うと切れることがあります）</li>
       </ol>
-      <p>1時間以内の自動更新で取り込まれます。zipには会話の全文が入っていますが、PCの中で数えるだけで、ここに載るのは日別の数字だけです。取り込んだあとのzipは消してかまいません。</p>
+      <p>10分以内の自動更新で取り込まれます。zipには会話の全文が入っていますが、PCの中で数えるだけで、ここに載るのは日別の数字だけです。取り込んだあとのzipは消してかまいません。</p>
     </details>
   </section>
 
@@ -433,7 +439,7 @@ function render() {
   const plan = DATA.plans.claude;
   const updated = DATA.updated_at ? new Date(DATA.updated_at) : null;
   document.getElementById('updated').textContent = updated
-    ? `データ更新 ${updated.getMonth() + 1}/${updated.getDate()} ${String(updated.getHours()).padStart(2, '0')}:${String(updated.getMinutes()).padStart(2, '0')}（PCが起動していれば1時間ごとに更新）`
+    ? `数字の更新 ${updated.getMonth() + 1}/${updated.getDate()} ${String(updated.getHours()).padStart(2, '0')}:${String(updated.getMinutes()).padStart(2, '0')}（${ago(updated)}）・PCが起動していれば10分ごとに集計`
     : '';
 
   // 期間の集計
@@ -551,7 +557,7 @@ function renderSources() {
   const cc = s.claude_code;
   const chat = x => x && x.until ? `${md(x.until)}までのデータ（${x.imported_at ? new Date(x.imported_at).toLocaleDateString('ja-JP') + 'に取り込み' : ''}）` : '未取り込み。下の手順でエクスポートしてください';
   ul.replaceChildren(
-    item('Claude Code', `自動（1時間ごと）。${cc.from ? md(cc.from) + '〜' + md(cc.until) + 'の記録' : '記録なし'}` +
+    item('Claude Code', `自動（10分ごと）。${cc.from ? md(cc.from) + '〜' + md(cc.until) + 'の記録' : '記録なし'}` +
       (cc.unpriced_models && cc.unpriced_models.length ? `。料金表にないモデル（API換算に含めていない）：${cc.unpriced_models.join(', ')}` : '')),
     item('claude.ai', chat(s.claude_chat)),
     item('ChatGPT', chat(s.chatgpt)),
@@ -568,16 +574,40 @@ function renderSources() {
 }
 
 // ---------- 起動 ----------
+function ago(t) {
+  const m = Math.round((Date.now() - t.getTime()) / 60000);
+  if (m < 1) return 'たった今';
+  if (m < 60) return `${m}分前`;
+  if (m < 60 * 24) return `${Math.floor(m / 60)}時間前`;
+  return `${Math.floor(m / 60 / 24)}日前`;
+}
+// 最新の数字を読み直す。数字が変わったら true、同じなら false、読めなければ null
 async function load() {
   try {
-    const r = await fetch('data/usage.json', { cache: 'no-store' });
+    const r = await fetch(`data/usage.json?t=${Date.now()}`, { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
-    DATA = await r.json();
+    const next = await r.json();
+    const changed = !DATA || next.updated_at !== DATA.updated_at;
+    DATA = next;
     render();
+    return changed;
   } catch (e) {
     if (!DATA) document.getElementById('updated').textContent = 'データを読み込めませんでした';
+    return null;
   }
 }
+const reloadBtn = document.getElementById('reload');
+const reloadStatus = document.getElementById('reload-status');
+reloadBtn.addEventListener('click', async () => {
+  reloadBtn.disabled = true;
+  reloadStatus.textContent = '確認中…';
+  const res = await load();
+  const t = new Date();
+  const hm = `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`;
+  reloadStatus.textContent = res === null ? '読み込めませんでした。通信を確認してください'
+    : res ? `新しい数字を読み込みました（${hm}）` : `これが最新です（${hm}に確認）`;
+  reloadBtn.disabled = false;
+});
 document.querySelectorAll('.filters button').forEach(btn => btn.addEventListener('click', () => {
   RANGE = btn.dataset.range;
   localStorage.setItem('ai-usage-range', RANGE);
@@ -585,7 +615,8 @@ document.querySelectorAll('.filters button').forEach(btn => btn.addEventListener
 }));
 let resizeTimer;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
-setInterval(() => { if (!document.hidden) load(); }, 10 * 60 * 1000);
+setInterval(() => { if (!document.hidden) load(); }, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && DATA) load(); });
 load();
 </script>
 </body>
