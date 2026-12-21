@@ -24,6 +24,7 @@ OUT = ROOT / "docs" / "data" / "usage.json"
 LOG = STATE / "update.log"
 GAP_MINUTES = 5  # やりとりの間がこれより空いたら「休憩」とみなす
 STATE_VERSION = 1
+CHAT_STATE_VERSION = 2  # 時間も数えるようにした版
 
 
 # ---------- 小物 ----------
@@ -95,6 +96,17 @@ class Prices:
         p.setdefault("cache_write_1h", p["input"] * self.mult["cache_write_1h"])
         p.setdefault("cache_read", p["input"] * self.mult["cache_read"])
         return p
+
+
+def active_minutes(times):
+    """時刻の列から、間が GAP_MINUTES 以内の時間だけを日ごとに足す（{日付: 分}）"""
+    out = defaultdict(float)
+    times = sorted(times)
+    for a, b in zip(times, times[1:]):
+        gap = (b - a).total_seconds()
+        if gap <= GAP_MINUTES * 60:
+            out[local_date(a)] += gap / 60
+    return out
 
 
 # ---------- Claude Code ----------
@@ -180,11 +192,8 @@ def summarize_cc_file(path, is_subagent, prices):
 
     if not is_subagent and times:
         # 稼働時間：間が GAP_MINUTES 以内のやりとりだけ足す（サブエージェントは並行なので数えない）
-        times.sort()
-        for a, b in zip(times, times[1:]):
-            gap = (b - a).total_seconds()
-            if gap <= GAP_MINUTES * 60:
-                days[local_date(a)]["cc_minutes"] += gap / 60
+        for day, minutes in active_minutes(times).items():
+            days[day]["cc_minutes"] += minutes
         for day in {local_date(t) for t in times}:
             days[day]["cc_sessions"] = 1
 
@@ -226,8 +235,18 @@ def collect_claude_code(cfg, prices):
 CONV_FILE = re.compile(r"(^|/)conversations[^/]*\.json$")
 
 
+def conv_days(prompt_times, all_times):
+    """{日付: {"msgs": 自分のメッセージ数, "minutes": やりとりの時間}}"""
+    days = defaultdict(lambda: {"msgs": 0, "minutes": 0.0})
+    for t in prompt_times:
+        days[local_date(t)]["msgs"] += 1
+    for day, minutes in active_minutes(all_times).items():
+        days[day]["minutes"] += minutes
+    return {d: {"msgs": v["msgs"], "minutes": round(v["minutes"], 2)} for d, v in days.items()}
+
+
 def parse_export(data):
-    """conversations.json を読み、(種類, {会話ID: {日付: 自分のメッセージ数}}) を返す"""
+    """conversations.json を読み、(種類, {会話ID: {日付: {msgs, minutes}}}) を返す"""
     if not isinstance(data, list) or not data:
         return None, {}
     sample = next((c for c in data if isinstance(c, dict)), {})
@@ -235,33 +254,40 @@ def parse_export(data):
     if "mapping" in sample:  # ChatGPT
         for conv in data:
             cid = conv.get("id") or conv.get("conversation_id")
-            days = defaultdict(int)
+            prompts, times = [], []
             for node in (conv.get("mapping") or {}).values():
                 m = (node or {}).get("message") or {}
-                if (m.get("author") or {}).get("role") != "user":
-                    continue
-                if (m.get("metadata") or {}).get("is_visually_hidden_from_conversation"):
-                    continue
-                if (m.get("content") or {}).get("content_type") == "user_editable_context":
-                    continue
+                role = (m.get("author") or {}).get("role")
                 t = parse_ts(m.get("create_time"))
-                if t:
-                    days[local_date(t)] += 1
-            if cid and days:
-                convs[cid] = dict(days)
+                if not t or role not in ("user", "assistant", "tool"):
+                    continue
+                times.append(t)
+                end = parse_ts(m.get("update_time"))
+                if end and end > t:
+                    times.append(end)
+                if (role == "user"
+                        and not (m.get("metadata") or {}).get("is_visually_hidden_from_conversation")
+                        and (m.get("content") or {}).get("content_type") != "user_editable_context"):
+                    prompts.append(t)
+            if cid and times:
+                convs[cid] = conv_days(prompts, times)
         return "chatgpt", convs
     if "chat_messages" in sample:  # claude.ai
         for conv in data:
             cid = conv.get("uuid")
-            days = defaultdict(int)
+            prompts, times = [], []
             for m in conv.get("chat_messages") or []:
-                if m.get("sender") != "human":
-                    continue
                 t = parse_ts(m.get("created_at"))
-                if t:
-                    days[local_date(t)] += 1
-            if cid and days:
-                convs[cid] = dict(days)
+                if not t:
+                    continue
+                times.append(t)
+                end = parse_ts(m.get("updated_at"))
+                if end and end > t:
+                    times.append(end)  # 返答を書き終えた時刻
+                if m.get("sender") == "human":
+                    prompts.append(t)
+            if cid and times:
+                convs[cid] = conv_days(prompts, times)
         return "claude_chat", convs
     return None, {}
 
@@ -269,8 +295,8 @@ def parse_export(data):
 def collect_exports(cfg):
     state_path = STATE / "chat_exports.json"
     state = load_json(state_path, {})
-    if state.get("version") != STATE_VERSION:
-        state = {"version": STATE_VERSION, "seen": {}, "chatgpt": {}, "claude_chat": {}, "imported_at": {}}
+    if state.get("version") != CHAT_STATE_VERSION:
+        state = {"version": CHAT_STATE_VERSION, "seen": {}, "chatgpt": {}, "claude_chat": {}, "imported_at": {}}
     zips = []
     for d in cfg.get("import_dirs", []):
         base = expand(d)
@@ -293,8 +319,9 @@ def collect_exports(cfg):
                     store = state[kind]
                     for cid, days in convs.items():  # 同じ会話は日ごとに大きい方を残す（古いzipが混ざっても減らない）
                         cur = store.setdefault(cid, {})
-                        for day, n in days.items():
-                            cur[day] = max(cur.get(day, 0), n)
+                        for day, v in days.items():
+                            old = cur.get(day, {"msgs": 0, "minutes": 0})
+                            cur[day] = {k: max(old[k], v[k]) for k in ("msgs", "minutes")}
             if found:
                 state["imported_at"][found] = dt.datetime.now().astimezone().isoformat(timespec="minutes")
                 log(f"取り込み: {z.name} → {found}")
@@ -305,11 +332,12 @@ def collect_exports(cfg):
 
     daily = defaultdict(lambda: defaultdict(float))
     info = {}
-    for kind, field in (("chatgpt", "chatgpt_msgs"), ("claude_chat", "claude_chat_msgs")):
+    for kind in ("chatgpt", "claude_chat"):
         dates = []
         for days in state[kind].values():
-            for day, n in days.items():
-                daily[day][field] += n
+            for day, v in days.items():
+                daily[day][f"{kind}_msgs"] += v["msgs"]
+                daily[day][f"{kind}_minutes"] += v["minutes"]
                 dates.append(day)
         info[kind] = {"until": max(dates) if dates else None, "imported_at": state["imported_at"].get(kind)}
     return daily, info
@@ -317,7 +345,9 @@ def collect_exports(cfg):
 
 # ---------- 書き出し ----------
 FIELDS = ["cc_prompts", "cc_sessions", "cc_minutes", "cc_responses", "cc_input", "cc_output",
-          "cc_cache_write", "cc_cache_read", "cc_cost_usd", "claude_chat_msgs", "chatgpt_msgs"]
+          "cc_cache_write", "cc_cache_read", "cc_cost_usd",
+          "claude_chat_msgs", "claude_chat_minutes", "chatgpt_msgs", "chatgpt_minutes"]
+MINUTE_FIELDS = {"cc_minutes", "claude_chat_minutes", "chatgpt_minutes"}
 
 
 def build_output(cfg, cc_daily, unpriced, chat_daily, chat_info, prices_data):
@@ -334,7 +364,7 @@ def build_output(cfg, cc_daily, unpriced, chat_daily, chat_info, prices_data):
             row = {"date": day.isoformat()}
             for f in FIELDS:
                 v = vals.get(f, 0)
-                row[f] = round(v, 4) if f == "cc_cost_usd" else round(v, 1) if f == "cc_minutes" else int(round(v))
+                row[f] = round(v, 4) if f == "cc_cost_usd" else round(v, 1) if f in MINUTE_FIELDS else int(round(v))
             rows.append(row)
             day += dt.timedelta(days=1)
     cc_dates = [d for d, v in cc_daily.items() if v.get("cc_responses")]
@@ -391,7 +421,7 @@ def main():
         log("usage.json は変化なし")
     if unpriced:
         log(f"料金表にないモデル（API換算に含めていない）: {', '.join(unpriced)}")
-    if cfg.get("git_push", True):
+    if cfg.get("git_push", True) and "--no-push" not in sys.argv:
         log(publish())
 
 

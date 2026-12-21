@@ -8,8 +8,8 @@ ChatGPT と Claude にどれだけ手伝ってもらっているかを、日別�
 
 ## 見られるもの
 
-- 毎日の依頼回数（Claude Code / claude.ai / ChatGPT の積み上げ）
-- Claude Codeが動いていた時間（やりとりの間が5分以内の時間を足した目安）
+- AIと作業していた時間（Claude Code / claude.ai / ChatGPT の積み上げ）。やりとりの間が5分以内の時間を足した延べ時間で、Claude Codeを並走させた分はそれぞれ足す
+- 依頼回数も `usage.json` には記録している（ページには出していない）
 - Claude CodeをAPIで使っていたらいくらか（月別。サブスク月額との比較つき）
 - 月別・日別の表、データの取り込み状況
 

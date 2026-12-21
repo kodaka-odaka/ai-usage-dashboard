@@ -125,15 +125,9 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
   <p class="lead" id="lead"></p>
 
   <section class="card">
-    <h2>毎日の依頼回数</h2>
-    <p class="note" id="note-msgs"></p>
-    <div class="legend" id="legend-msgs"></div>
-    <div class="chart" id="chart-msgs"></div>
-  </section>
-
-  <section class="card">
-    <h2>Claude Codeが動いていた時間</h2>
+    <h2>AIと作業していた時間（延べ）</h2>
     <p class="note" id="note-hours"></p>
+    <div class="legend" id="legend-hours"></div>
     <div class="chart" id="chart-hours"></div>
   </section>
 
@@ -164,7 +158,7 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
         <li>設定 → プライバシー → 「データをエクスポート」</li>
         <li>届いたメールのリンクからzipをダウンロード（ダウンロードフォルダに置いたままでOK）</li>
       </ol>
-      <p>1時間以内の自動更新で取り込まれます。zipには会話の全文が入っていますが、PCの中で数えるだけで、ここに載るのは日別の回数だけです。取り込んだあとのzipは消してかまいません。</p>
+      <p>1時間以内の自動更新で取り込まれます。zipには会話の全文が入っていますが、PCの中で数えるだけで、ここに載るのは日別の数字だけです。取り込んだあとのzipは消してかまいません。</p>
     </details>
   </section>
 
@@ -179,9 +173,9 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
 <script>
 'use strict';
 const SERIES = [
-  { key: 'cc_prompts',       name: 'Claude Code', color: 'var(--s-cc)',  src: 'claude_code' },
-  { key: 'claude_chat_msgs', name: 'claude.ai',   color: 'var(--s-web)', src: 'claude_chat' },
-  { key: 'chatgpt_msgs',     name: 'ChatGPT',     color: 'var(--s-gpt)', src: 'chatgpt' },
+  { key: 'cc_hours',          min: 'cc_minutes',          name: 'Claude Code', color: 'var(--s-cc)',  src: 'claude_code' },
+  { key: 'claude_chat_hours', min: 'claude_chat_minutes', name: 'claude.ai',   color: 'var(--s-web)', src: 'claude_chat' },
+  { key: 'chatgpt_hours',     min: 'chatgpt_minutes',     name: 'ChatGPT',     color: 'var(--s-gpt)', src: 'chatgpt' },
 ];
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 const NS = 'http://www.w3.org/2000/svg';
@@ -237,10 +231,12 @@ function periodLabel(rows) {
   if (RANGE !== 'all' && DATA.daily.length >= Number(RANGE)) return `直近${RANGE === '365' ? '1年' : RANGE + '日'}`;
   return `記録のある${rows.length}日間（${md(rows[0].date)}〜）`;
 }
+const SUM_KEYS = ['cc_minutes', 'claude_chat_minutes', 'chatgpt_minutes', 'cc_cost_usd'];
+function withHours(o) { for (const se of SERIES) o[se.key] = (o[se.min] || 0) / 60; return o; }
 function toBuckets(rows) {
-  const keys = ['cc_prompts', 'claude_chat_msgs', 'chatgpt_msgs', 'cc_minutes', 'cc_cost_usd'];
+  const keys = SUM_KEYS;
   if (rows.length <= 92) {
-    return { unit: '日', list: rows.map(r => ({ label: md(r.date), title: mdw(r.date), firstDate: r.date, ...pick(r, keys), cc_hours: (r.cc_minutes || 0) / 60 })) };
+    return { unit: '日', list: rows.map(r => withHours({ label: md(r.date), title: mdw(r.date), firstDate: r.date, ...pick(r, keys) })) };
   }
   const map = new Map();
   for (const r of rows) {
@@ -252,7 +248,7 @@ function toBuckets(rows) {
     b.last = r.date;
     for (const key of keys) b[key] += r[key] || 0;
   }
-  return { unit: '週', list: [...map.values()].map(b => ({ ...b, cc_hours: b.cc_minutes / 60, title: `${md(b.firstDate)}〜${md(b.last)}の週` })) };
+  return { unit: '週', list: [...map.values()].map(b => withHours({ ...b, title: `${md(b.firstDate)}〜${md(b.last)}の週` })) };
 }
 function pick(r, keys) { const o = {}; for (const k of keys) o[k] = r[k] || 0; return o; }
 function months(rows) {
@@ -267,7 +263,7 @@ function months(rows) {
     const [y, mo] = m.key.split('-').map(Number);
     const daysInMonth = new Date(y, mo, 0).getDate();
     const o = { key: m.key, label: `${mo}月`, title: `${y}年${mo}月`, ndays: m.days.length, firstDate: m.days[0].date };
-    for (const k of ['cc_prompts', 'claude_chat_msgs', 'chatgpt_msgs', 'cc_minutes', 'cc_cost_usd']) o[k] = sum(m.days, k);
+    for (const k of SUM_KEYS) o[k] = sum(m.days, k);
     o.partial = m.days.length < daysInMonth;
     o.partialNote = !o.partial ? '' : (m.key === allLast.slice(0, 7) ? '途中' : (m.key === allFirst.slice(0, 7) ? `${md(m.days[0].date)}〜` : ''));
     o.yen = yen(o.cc_cost_usd);
@@ -435,45 +431,42 @@ function render() {
 
   // 期間の集計
   const days = rows.length;
-  const req = { cc: sum(rows, 'cc_prompts'), web: sum(rows, 'claude_chat_msgs'), gpt: sum(rows, 'chatgpt_msgs') };
-  const reqTotal = req.cc + req.web + req.gpt;
-  const min = sum(rows, 'cc_minutes');
+  const min = Object.fromEntries(SERIES.map(se => [se.src, sum(rows, se.min)]));
+  const minTotal = SERIES.reduce((t, se) => t + min[se.src], 0);
   const costUsd = sum(rows, 'cc_cost_usd');
   const planUsdForPeriod = plan.monthly_usd * days / 30.4;
   const ratio = costUsd / planUsdForPeriod;
+  const has = se => se.src === 'claude_code' || !!(src[se.src] && src[se.src].until);
 
   // リード文
   const lead = document.getElementById('lead');
+  const withData = SERIES.filter(has);
+  const breakdown = withData.length > 1 ? '。' + withData.map(se => `${se.name} ${hours(min[se.src])}時間`).join('・') : '';
   const parts = [
-    `${periodLabel(rows)}で、AIに`, el('strong', null, `${num(reqTotal)}回`), '依頼しました（1日平均',
-    el('strong', null, `${trim0(reqTotal / days)}回`), '）。',
-    'Claude Codeは約', el('strong', null, `${hours(min)}時間`), '動き、APIで同じだけ使うと',
-    el('strong', null, fmtYen(yen(costUsd))), 'かかる量です（同じ期間の', `${plan.name}の料金 ${fmtYen(yen(planUsdForPeriod))} の`,
+    `${periodLabel(rows)}で、AIと約`, el('strong', null, `${hours(minTotal)}時間`), '作業しました（1日平均',
+    el('strong', null, `${trim0(minTotal / 60 / days)}時間`), `${breakdown}）。`,
+    'Claude CodeをAPIで同じだけ使うと', el('strong', null, fmtYen(yen(costUsd))),
+    'かかる量です（同じ期間の', `${plan.name}の料金 ${fmtYen(yen(planUsdForPeriod))} の`,
     el('strong', null, `約${trim0(ratio)}倍`), '）。',
   ];
   const gaps = chatGapNote(rows);
   if (gaps) parts.push(el('span', 'aside', gaps));
   lead.replaceChildren(...parts);
 
-  // 依頼回数
+  // 作業時間（3つを積み上げ）
   const b = toBuckets(rows);
-  const maxItem = b.list.reduce((a, it) => { const t = it.cc_prompts + it.claude_chat_msgs + it.chatgpt_msgs; return t > a.t ? { t, it } : a; }, { t: -1 });
-  document.getElementById('note-msgs').textContent =
-    `1日平均 ${trim0(reqTotal / days)}回。いちばん多かったのは ${maxItem.it ? maxItem.it.title : '-'} の ${num(maxItem.t)}回。` + (b.unit === '週' ? '（長い期間は週ごとに合計）' : '');
-  const legend = document.getElementById('legend-msgs');
-  legend.replaceChildren(...SERIES.map(se => { const i = el('i'); i.style.background = se.color; return el('span', null, i, se.name); }));
-  columnChart(document.getElementById('chart-msgs'), {
-    items: b.list, series: SERIES, axisFmt: v => num(v), valueFmt: v => `${num(v)}回`, capMode: 'max',
-    ariaLabel: `${b.unit}ごとの依頼回数の積み上げ棒グラフ。数値は下の表にあります。`,
-  });
-
-  // 稼働時間
+  const tot = it => SERIES.reduce((t, se) => t + it[se.key], 0);
+  const maxItem = b.list.reduce((a, it) => (tot(it) > a.t ? { t: tot(it), it } : a), { t: -1 });
   document.getElementById('note-hours').textContent =
-    `合計 約${hours(min)}時間、1日平均 ${trim0(min / 60 / days)}時間。やりとりの間が${DATA.gap_minutes}分以内の時間を足した目安です。`;
+    `1日平均 ${trim0(minTotal / 60 / days)}時間。いちばん長かったのは ${maxItem.it ? maxItem.it.title : '-'} の ${trim0(maxItem.t)}時間。` +
+    (b.unit === '週' ? '（長い期間は週ごとに合計）' : '');
+  document.getElementById('legend-hours').replaceChildren(...SERIES.map(se => {
+    const i = el('i'); i.style.background = se.color; return el('span', null, i, se.name);
+  }));
   columnChart(document.getElementById('chart-hours'), {
-    items: b.list, series: [{ key: 'cc_hours', name: 'Claude Code', tipName: '稼働', color: 'var(--s-cc)' }],
+    items: b.list, series: SERIES,
     axisFmt: v => `${trim0(v)}時間`, valueFmt: v => `${trim0(v)}時間`, capMode: 'max',
-    ariaLabel: `${b.unit}ごとのClaude Code稼働時間の棒グラフ。数値は下の表にあります。`,
+    ariaLabel: `${b.unit}ごとのAIとの作業時間（Claude Code・claude.ai・ChatGPT）の積み上げ棒グラフ。数値は下の表にあります。`,
   });
 
   // API換算（月別）
@@ -507,30 +500,29 @@ function chatGapNote(rows) {
   return `※ チャットのデータ：${notes.join('、')}（エクスポートを取り込むと反映されます）`;
 }
 
-const chatCell = (se, date, v) => el('td', null, missing(se, date) ? '—' : num(v));
+const hcell = (se, date, minutes) => el('td', null, missing(se, date) ? '—' : `${hours(minutes)}時間`);
 function renderTables(rows, ms, planYen) {
   const mt = document.getElementById('table-month');
-  const head = ['月', '依頼回数', 'Claude Code', 'claude.ai', 'ChatGPT', 'Claude Code稼働', 'API換算', '月額比'];
+  const head = ['月', '作業時間', 'Claude Code', 'claude.ai', 'ChatGPT', 'Claude Code API換算', '月額比'];
   mt.replaceChildren(el('thead', null, el('tr', null, ...head.map(h => el('th', null, h)))));
   const tb = el('tbody');
   for (const mo of [...ms].reverse()) {
     tb.append(el('tr', null,
       el('td', null, mo.title + (mo.partialNote ? `（${mo.partialNote}）` : '')),
-      el('td', null, num(mo.cc_prompts + mo.claude_chat_msgs + mo.chatgpt_msgs)),
-      el('td', null, num(mo.cc_prompts)), chatCell(SERIES[1], mo.firstDate, mo.claude_chat_msgs), chatCell(SERIES[2], mo.firstDate, mo.chatgpt_msgs),
-      el('td', null, `${hours(mo.cc_minutes)}時間`),
+      el('td', null, `${hours(SERIES.reduce((t, se) => t + mo[se.min], 0))}時間`),
+      ...SERIES.map(se => hcell(se, mo.firstDate, mo[se.min])),
       el('td', null, `¥${num(mo.yen)}（$${num(mo.cc_cost_usd)}）`),
       el('td', null, `${trim0(mo.yen / planYen)}倍`)));
   }
   mt.append(tb);
 
   const dt = document.getElementById('table-day');
-  const dh = ['日付', 'Claude Code', 'claude.ai', 'ChatGPT', '稼働', 'API換算'];
+  const dh = ['日付', 'Claude Code', 'claude.ai', 'ChatGPT', 'Claude Code API換算'];
   dt.replaceChildren(el('thead', null, el('tr', null, ...dh.map(h => el('th', null, h)))));
   const db = el('tbody');
   for (const r of [...rows].reverse()) {
-    db.append(el('tr', null, el('td', null, mdw(r.date)), el('td', null, num(r.cc_prompts)), chatCell(SERIES[1], r.date, r.claude_chat_msgs),
-      chatCell(SERIES[2], r.date, r.chatgpt_msgs), el('td', null, `${hours(r.cc_minutes)}時間`), el('td', null, `¥${num(yen(r.cc_cost_usd))}`)));
+    db.append(el('tr', null, el('td', null, mdw(r.date)), ...SERIES.map(se => hcell(se, r.date, r[se.min] || 0)),
+      el('td', null, `¥${num(yen(r.cc_cost_usd))}`)));
   }
   dt.append(db);
 }
@@ -550,8 +542,8 @@ function renderSources() {
   const method = document.getElementById('method');
   const li = t => el('li', null, t);
   method.replaceChildren(
-    li('依頼回数：自分が送ったメッセージの数。Claude Codeはツールの結果や自動で入るメッセージを除いて数えています。'),
-    li(`稼働時間：Claude Codeのやりとりの間が${DATA.gap_minutes}分以内の時間を足した目安。サブエージェントの並行作業は足していません。`),
+    li(`作業時間：やりとり（自分のメッセージ・AIの返答・Claude Codeの作業）の間が${DATA.gap_minutes}分以内の時間を足した延べ時間。Claude Codeを並走させた分はそれぞれ足します（1つのセッションの中のサブエージェントは足しません）。`),
+    li('claude.ai・ChatGPTは、エクスポートに入っている送信時刻から同じルールで数えます。1回聞いて終わりのやりとりは、返答を読んでいた時間が入らないので短めに出ます。'),
     li(`API換算：Claude Codeが使ったトークン数 × APIの料金（${DATA.prices_checked_at}時点、1ドル=${DATA.usd_jpy}円）。サブスクなので実際に請求される額ではありません。claude.ai・ChatGPTのチャットはトークン数が分からないため含めていません。`),
     li('「使用上限の何％か」は各サービスの設定画面でしか見られないため載せていません。'),
     li('載せているのは日別の数字だけです。会話の中身・タイトル・作業フォルダ名は載せていません。'),
