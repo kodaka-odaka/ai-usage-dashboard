@@ -19,6 +19,7 @@
   --axis: #c2c2c2;
   --border: rgba(11,11,11,0.10);
   --wash: rgba(11,11,11,0.05);
+  --offday: rgba(11,11,11,0.035);
   --s-cc: #f47230;
   --s-web: #257de0;
   --s-gpt: #00b894;
@@ -35,6 +36,7 @@
     --axis: #474747;
     --border: rgba(255,255,255,0.10);
     --wash: rgba(255,255,255,0.06);
+    --offday: rgba(255,255,255,0.04);
     --s-cc: #e76624;
     --s-web: #338ced;
     --s-gpt: #00a888;
@@ -79,6 +81,7 @@ header h1 { font-size: 20px; margin: 0; font-weight: 700; }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin: 4px 0 4px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.legend i.offday { width: 14px; border-radius: 0; background: var(--offday); box-shadow: inset 0 0 0 1px var(--grid); }
 .chart { position: relative; width: 100%; touch-action: pan-y; }
 .chart svg { display: block; overflow: visible; }
 .chart svg:focus { outline: none; }
@@ -224,6 +227,52 @@ const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Dat
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const md = s => { const d = toDate(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const mdw = s => `${md(s)}(${WD[toDate(s).getDay()]})`;
+
+// 日本の祝日（祝日法の決まりから計算：振替休日・国民の休日も含む。2020年以降の決まり。五輪の年の特例は入れていない）
+const HOLIDAY_CACHE = new Map();
+function holidaysOf(y) {
+  const out = new Map();
+  const put = (m, d, name) => out.set(iso(new Date(y, m - 1, d)), name);
+  const nthMonday = (m, n) => 1 + (8 - new Date(y, m - 1, 1).getDay()) % 7 + 7 * (n - 1);
+  const k = y - 1980; // 春分・秋分の日の近似式（1980〜2099年）
+  put(1, 1, '元日');
+  put(1, nthMonday(1, 2), '成人の日');
+  put(2, 11, '建国記念の日');
+  put(2, 23, '天皇誕生日');
+  put(3, Math.floor(20.8431 + 0.242194 * k - Math.floor(k / 4)), '春分の日');
+  put(4, 29, '昭和の日');
+  put(5, 3, '憲法記念日');
+  put(5, 4, 'みどりの日');
+  put(5, 5, 'こどもの日');
+  put(7, nthMonday(7, 3), '海の日');
+  put(8, 11, '山の日');
+  put(9, nthMonday(9, 3), '敬老の日');
+  put(9, Math.floor(23.2488 + 0.242194 * k - Math.floor(k / 4)), '秋分の日');
+  put(10, nthMonday(10, 2), 'スポーツの日');
+  put(11, 3, '文化の日');
+  put(11, 23, '勤労感謝の日');
+  const shift = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
+  const named = [...out.keys()];
+  // 国民の休日：前の日と次の日が祝日の日
+  for (const s of named) {
+    const mid = shift(s, 1);
+    if (!out.has(mid) && out.has(shift(s, 2))) out.set(mid, '国民の休日');
+  }
+  // 振替休日：日曜の祝日のあと、いちばん近い祝日でない日
+  for (const s of named) {
+    if (toDate(s).getDay() !== 0) continue;
+    let d = shift(s, 1);
+    while (out.has(d)) d = shift(d, 1);
+    out.set(d, '振替休日');
+  }
+  return out;
+}
+function holidayName(s) {
+  const y = Number(s.slice(0, 4));
+  if (!HOLIDAY_CACHE.has(y)) HOLIDAY_CACHE.set(y, holidaysOf(y));
+  return HOLIDAY_CACHE.get(y).get(s) || '';
+}
+const isOffDay = s => { const w = toDate(s).getDay(); return w === 0 || w === 6 || !!holidayName(s); };
 const num = n => Math.round(n).toLocaleString('ja-JP');
 const trim0 = x => String(+x.toFixed(1));
 const big = x => x >= 100 ? num(x) : trim0(x);
@@ -261,7 +310,8 @@ function withHours(o) { for (const se of SERIES) o[se.key] = (o[se.min] || 0) / 
 function toBuckets(rows) {
   const keys = SUM_KEYS;
   if (rows.length <= 92) {
-    return { unit: '日', list: rows.map(r => withHours({ label: md(r.date), title: mdw(r.date), firstDate: r.date, ...pick(r, keys) })) };
+    return { unit: '日', list: rows.map(r => withHours({ label: md(r.date), title: `${mdw(r.date)} ${holidayName(r.date)}`.trim(),
+      off: isOffDay(r.date), firstDate: r.date, ...pick(r, keys) })) };
   }
   const map = new Map();
   for (const r of rows) {
@@ -319,7 +369,7 @@ function showTip(svg, cx, title, rows, total) {
 function hideTip() { tip.hidden = true; }
 
 function columnChart(host, opt) {
-  const { items, series, axisFmt, valueFmt, refLine, capMode, ariaLabel } = opt;
+  const { items, series, axisFmt, valueFmt, refLine, capMode, ariaLabel, shade } = opt;
   host.replaceChildren();
   if (!items.length) { host.append(el('p', 'empty', 'データがまだありません')); return; }
   const W = Math.max(280, host.clientWidth), H = 240;
@@ -334,6 +384,16 @@ function columnChart(host, opt) {
   const bw = Math.max(1, Math.min(24, slot - 2));
 
   const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': ariaLabel, tabindex: 0 }, host);
+  // 背景の薄い影（土日祝など）。続く日は1枚にまとめて、境目に線が出ないようにする
+  if (shade) {
+    for (let i = 0; i < n; i++) {
+      if (!shade(items[i])) continue;
+      let j = i;
+      while (j + 1 < n && shade(items[j + 1])) j++;
+      svgEl('rect', { x: m.l + slot * i, y: m.t - 4, width: slot * (j - i + 1), height: ph + 4, fill: 'var(--offday)' }, svg);
+      i = j;
+    }
+  }
   for (const t of ticks) {
     svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
     svgEl('text', { x: m.l - 8, y: y(t) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = axisFmt(t);
@@ -497,13 +557,15 @@ function render() {
     (b.unit === '週' ? '（長い期間は週ごとに合計）' : '') +
     (ccFrom && rows[0].date < ccFrom ? `Claude Codeは${md(ccFrom)}より前の記録がPCに残っていないため、それより前は入っていません。` : '') +
     (codexFrom && rows[0].date < codexFrom ? `Codexは${md(codexFrom)}からの記録です。` : '');
-  document.getElementById('legend-hours').replaceChildren(...STACK.map(se => {
-    const i = el('i'); i.style.background = se.color; return el('span', null, i, se.name);
-  }));
+  const daily = b.unit === '日';
+  const legend = STACK.map(se => { const i = el('i'); i.style.background = se.color; return el('span', null, i, se.name); });
+  if (daily) legend.push(el('span', null, el('i', 'offday'), '土日祝'));
+  document.getElementById('legend-hours').replaceChildren(...legend);
   columnChart(document.getElementById('chart-hours'), {
     items: b.list, series: STACK,
     axisFmt: v => `${trim0(v)}時間`, valueFmt: v => `${trim0(v)}時間`, capMode: 'max',
-    ariaLabel: `${b.unit}ごとのAIとの作業時間（${SERIES.map(se => se.name).join('・')}）の積み上げ棒グラフ。数値は下の表にあります。`,
+    shade: daily ? it => it.off : null,
+    ariaLabel: `${b.unit}ごとのAIとの作業時間（${SERIES.map(se => se.name).join('・')}）の積み上げ棒グラフ。${daily ? '土日祝は背景に薄い影。' : ''}数値は下の表にあります。`,
   });
 
   // API換算（月別）：Claude Codeの記録がある月だけ
