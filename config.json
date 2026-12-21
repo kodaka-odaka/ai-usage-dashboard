@@ -1,5 +1,6 @@
 {
   "claude_code_dir": "~/.claude/projects",
+  "codex_dir": "~/.codex",
   "import_dirs": ["imports", "~/Downloads"],
   "plans": {
     "claude":  { "name": "Claude Max 5x", "monthly_usd": 100 },

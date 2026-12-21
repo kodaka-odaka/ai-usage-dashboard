@@ -2,6 +2,7 @@
 """AI使用量ダッシュボードの集計スクリプト。
 
 - Claude Code のローカル記録（~/.claude/projects）を読む
+- Codex のローカル記録（~/.codex/sessions）を読む
 - ChatGPT / claude.ai のエクスポートzipを import_dirs から探して読む
 - 日別の「数字だけ」をこのPCの分として docs/data/pcs/<PCのID>.json に書き出す
 - 全PCの分を足して docs/data/usage.json（ページが読むファイル）を作り、変化があれば git push する
@@ -31,6 +32,7 @@ LOCAL_CFG = ROOT / "config.local.json"  # PCごとの設定（gitに上げない
 LOG = STATE / "update.log"
 GAP_MINUTES = 5  # やりとりの間がこれより空いたら「休憩」とみなす
 STATE_VERSION = 1
+CODEX_STATE_VERSION = 1
 CHAT_STATE_VERSION = 2  # 時間も数えるようにした版
 
 
@@ -267,6 +269,115 @@ def collect_claude_code(cfg, prices):
     return daily, sorted(unpriced)
 
 
+# ---------- Codex ----------
+TOKEN_KEYS = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
+
+
+def summarize_codex_file(path):
+    """Codex の記録1ファイル分（1ファイル＝1スレッド）。
+
+    最初の session_meta の source が {"subagent": …}（自動レビューや分担用のエージェント）のファイルは、
+    親のスレッドと並行して動くので、トークンだけ数えて時間と依頼回数は数えない。
+    """
+    days = defaultdict(lambda: defaultdict(float))
+    source = None
+    times, prompts, legacy_prompts = [], [], []
+    usage_by_id = {}
+    totals = []  # token_usage_record がない古い版の記録用：token_count の累計
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict):
+                continue
+            t = parse_ts(d.get("timestamp"))
+            if t is None:
+                continue
+            typ = d.get("type")
+            p = d.get("payload") if isinstance(d.get("payload"), dict) else {}
+            if typ == "session_meta":
+                if source is None:
+                    source = p.get("source") or ""
+                continue
+            times.append(t)
+            if typ == "token_usage_record" and isinstance(p.get("usage"), dict):
+                usage_by_id[p.get("response_id") or len(usage_by_id)] = (t, p["usage"])
+            elif typ == "event_msg":
+                kind = p.get("type")
+                if kind == "item_completed" and (p.get("item") or {}).get("type") == "UserMessage":
+                    prompts.append(t)
+                elif kind == "user_message":  # 古い版の記録
+                    legacy_prompts.append(t)
+                elif kind == "token_count":
+                    total = (p.get("info") or {}).get("total_token_usage")
+                    if isinstance(total, dict):
+                        totals.append((t, total))
+
+    usages = list(usage_by_id.values())
+    if not usages:  # 古い版：累計が増えた分を、その時刻の日に入れる
+        prev = {}
+        for t, total in totals:
+            delta = {k: (total.get(k) or 0) - (prev.get(k) or 0) for k in TOKEN_KEYS}
+            if any(v < 0 for v in delta.values()):  # 累計が戻った（数え直し）
+                usages.append((t, total))
+            elif any(v > 0 for v in delta.values()):
+                usages.append((t, delta))
+            prev = total
+    for t, u in usages:
+        day = days[local_date(t)]
+        inp = u.get("input_tokens") or 0
+        cached = u.get("cached_input_tokens") or 0
+        write = u.get("cache_write_input_tokens") or 0
+        day["codex_input"] += max(0, inp - cached - write)  # input_tokens はキャッシュ分を含むので引く
+        day["codex_cache_read"] += cached
+        day["codex_cache_write"] += write
+        day["codex_output"] += u.get("output_tokens") or 0
+        day["codex_responses"] += 1
+
+    if not isinstance(source, dict) and times:
+        for t in prompts or legacy_prompts:
+            days[local_date(t)]["codex_prompts"] += 1
+        for day, minutes in active_minutes(times).items():
+            days[day]["codex_minutes"] += minutes
+        for day in {local_date(t) for t in times}:
+            days[day]["codex_sessions"] = 1
+
+    return {"days": {k: dict(v) for k, v in days.items()}}
+
+
+def collect_codex(cfg):
+    base = expand(cfg.get("codex_dir", "~/.codex"))
+    state_path = STATE / "codex.json"
+    state = load_json(state_path, {})
+    if state.get("version") != CODEX_STATE_VERSION:
+        state = {"version": CODEX_STATE_VERSION, "files": {}}
+    files = state["files"]
+    changed = 0
+    # sessions/年/月/日/rollout-….jsonl。アーカイブすると archived_sessions/ に移るので、場所ではなくファイル名で見分ける
+    for sub in ("sessions", "archived_sessions"):
+        folder = base / sub
+        if not folder.exists():
+            continue
+        for f in folder.glob("**/*.jsonl"):
+            st = f.stat()
+            sig = f"{st.st_size}:{int(st.st_mtime)}"
+            if files.get(f.name, {}).get("sig") == sig:
+                continue
+            files[f.name] = {"sig": sig, **summarize_codex_file(f)}
+            changed += 1
+    save_json(state_path, state)  # 消えたファイルの集計も残しておく
+
+    daily = defaultdict(lambda: defaultdict(float))
+    for ent in files.values():
+        for day, vals in ent["days"].items():
+            for k, v in vals.items():
+                daily[day][k] += v
+    log(f"Codex: {len(files)}ファイル（更新 {changed}）")
+    return daily
+
+
 # ---------- チャットのエクスポート ----------
 CONV_FILE = re.compile(r"(^|/)conversations[^/]*\.json$")
 
@@ -382,8 +493,11 @@ def collect_exports(cfg):
 # ---------- 書き出し ----------
 FIELDS = ["cc_prompts", "cc_sessions", "cc_minutes", "cc_responses", "cc_input", "cc_output",
           "cc_cache_write", "cc_cache_read", "cc_cost_usd",
+          "codex_prompts", "codex_sessions", "codex_minutes", "codex_responses", "codex_input", "codex_output",
+          "codex_cache_write", "codex_cache_read",
           "claude_chat_msgs", "claude_chat_minutes", "chatgpt_msgs", "chatgpt_minutes"]
-MINUTE_FIELDS = {"cc_minutes", "claude_chat_minutes", "chatgpt_minutes"}
+MINUTE_FIELDS = {"cc_minutes", "codex_minutes", "claude_chat_minutes", "chatgpt_minutes"}
+PC_PREFIXES = ("cc_", "codex_")  # PCごとに別の記録なので、全PCの分を足すもの
 CHAT_KINDS = ("claude_chat", "chatgpt")
 
 
@@ -391,21 +505,24 @@ def round_field(f, v):
     return round(v, 4) if f == "cc_cost_usd" else round(v, 1) if f in MINUTE_FIELDS else int(round(v))
 
 
-def build_pc_file(me, cc_daily, unpriced, chat_daily, chat_info):
+def build_pc_file(me, cc_daily, unpriced, codex_daily, chat_daily, chat_info):
     """このPCの分（0でない数字だけ、日付ごと）"""
     daily = {}
-    for src in (cc_daily, chat_daily):
+    for src in (cc_daily, codex_daily, chat_daily):
         for day, vals in src.items():
             for f in FIELDS:
                 v = round_field(f, vals.get(f, 0))
                 if v:
                     daily.setdefault(day, {})[f] = v
     cc_dates = [d for d, v in cc_daily.items() if v.get("cc_responses")]
+    codex_dates = [d for d, v in codex_daily.items() if v.get("codex_responses")]
     return {
         "pc_id": me["pc_id"],
         "pc_name": me["pc_name"],
         "claude_code": {"from": min(cc_dates) if cc_dates else None, "until": max(cc_dates) if cc_dates else None,
                         "unpriced_models": unpriced},
+        "codex": {"from": min(codex_dates) if codex_dates else None,
+                  "until": max(codex_dates) if codex_dates else None},
         **{k: chat_info.get(k) for k in CHAT_KINDS},
         "daily": dict(sorted(daily.items())),
     }
@@ -414,7 +531,7 @@ def build_pc_file(me, cc_daily, unpriced, chat_daily, chat_info):
 def merge_pcs(cfg, prices_data):
     """docs/data/pcs/ にある全PCの分を足して、ページが読む形にする。
 
-    Claude Code はPCごとに別の記録なので足す。チャットのエクスポートはアカウント全体の写しなので、
+    Claude Code・Codex はPCごとに別の記録なので足す。チャットのエクスポートはアカウント全体の写しなので、
     2台で同じzipを取り込んでも二重にならないよう、日ごとに大きい方を使う。
     """
     pcs = []
@@ -431,7 +548,7 @@ def merge_pcs(cfg, prices_data):
             for f, v in vals.items():
                 if f not in FIELDS:
                     continue
-                if f.startswith("cc_"):
+                if f.startswith(PC_PREFIXES):
                     merged[day][f] += v
                 else:
                     merged[day][f] = max(merged[day][f], v)
@@ -455,6 +572,9 @@ def merge_pcs(cfg, prices_data):
         "until": pick([c.get("until") for c in ccs], max),
         "unpriced_models": sorted({m for c in ccs for m in c.get("unpriced_models") or []}),
     }}
+    cxs = [pc.get("codex") or {} for pc in pcs]
+    sources["codex"] = {"from": pick([c.get("from") for c in cxs], min),
+                        "until": pick([c.get("until") for c in cxs], max)}
     for kind in CHAT_KINDS:
         infos = [pc.get(kind) or {} for pc in pcs]
         until = pick([i.get("until") for i in infos], max)
@@ -469,6 +589,8 @@ def merge_pcs(cfg, prices_data):
         "pcs": sorted(({"name": pc.get("pc_name") or "PC",
                         "cc_from": (pc.get("claude_code") or {}).get("from"),
                         "cc_until": (pc.get("claude_code") or {}).get("until"),
+                        "codex_from": (pc.get("codex") or {}).get("from"),
+                        "codex_until": (pc.get("codex") or {}).get("until"),
                         "updated_at": pc.get("updated_at")} for pc in pcs),
                       key=lambda x: x["name"]),
         "daily": rows,
@@ -550,10 +672,11 @@ def main():
     prices_data = load_json(ROOT / "prices.json", None)
     prices = Prices(prices_data)
     cc_daily, unpriced = collect_claude_code(cfg, prices)
+    codex_daily = collect_codex(cfg)
     chat_daily, chat_info = collect_exports(cfg)
 
     mine = PCS_DIR / f"{me['pc_id']}.json"
-    if write_if_changed(mine, build_pc_file(me, cc_daily, unpriced, chat_daily, chat_info)):
+    if write_if_changed(mine, build_pc_file(me, cc_daily, unpriced, codex_daily, chat_daily, chat_info)):
         log(f"このPC（{me['pc_name']}）の分を更新")
     else:
         log(f"このPC（{me['pc_name']}）の分は変化なし")

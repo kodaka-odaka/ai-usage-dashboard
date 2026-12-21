@@ -22,6 +22,7 @@
   --s-cc: #f47230;
   --s-web: #257de0;
   --s-gpt: #00b894;
+  --s-codex: #6a4ce2;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
@@ -37,6 +38,7 @@
     --s-cc: #e76624;
     --s-web: #338ced;
     --s-gpt: #00a888;
+    --s-codex: #9887ef;
   }
 }
 * { box-sizing: border-box; }
@@ -170,7 +172,7 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
       <p>10分以内の自動更新で取り込まれます。zipには会話の全文が入っていますが、PCの中で数えるだけで、ここに載るのは日別の数字だけです。取り込んだあとのzipは消してかまいません。</p>
     </details>
     <details>
-      <summary>別のPCで使ったClaude Codeも足す手順（PCごとに1回）</summary>
+      <summary>別のPCで使ったClaude Code・Codexも足す手順（PCごとに1回）</summary>
       <ol class="steps">
         <li>そのPCに Python と Git を入れる</li>
         <li>PowerShell で <code>git clone https://github.com/kodaka-odaka/ai-usage-dashboard.git $HOME\ai-usage-dashboard</code></li>
@@ -190,11 +192,16 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
 
 <script>
 'use strict';
+// auto: PCの記録から自動で集計するもの（古い記録はPCから消える）。それ以外はチャットのエクスポート
 const SERIES = [
-  { key: 'cc_hours',          min: 'cc_minutes',          name: 'Claude Code', color: 'var(--s-cc)',  src: 'claude_code' },
-  { key: 'claude_chat_hours', min: 'claude_chat_minutes', name: 'claude.ai',   color: 'var(--s-web)', src: 'claude_chat' },
-  { key: 'chatgpt_hours',     min: 'chatgpt_minutes',     name: 'ChatGPT',     color: 'var(--s-gpt)', src: 'chatgpt' },
+  { key: 'cc_hours',          min: 'cc_minutes',          name: 'Claude Code', color: 'var(--s-cc)',    src: 'claude_code', auto: true },
+  { key: 'claude_chat_hours', min: 'claude_chat_minutes', name: 'claude.ai',   color: 'var(--s-web)',   src: 'claude_chat' },
+  { key: 'chatgpt_hours',     min: 'chatgpt_minutes',     name: 'ChatGPT',     color: 'var(--s-gpt)',   src: 'chatgpt' },
+  { key: 'codex_hours',       min: 'codex_minutes',       name: 'Codex',       color: 'var(--s-codex)', src: 'codex',       auto: true },
 ];
+// 積み上げの順（下から）。Codexの紫はclaude.aiの青と見分けにくいので、ほぼ毎日あるClaude Codeのオレンジの下に置き、
+// 青と隣り合わないようにする（チャットは取り込みが月1回なので、直近はClaude CodeとCodexだけの日が多い）
+const STACK = ['codex', 'claude_code', 'claude_chat', 'chatgpt'].map(s => SERIES.find(se => se.src === s));
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 const NS = 'http://www.w3.org/2000/svg';
 let DATA = null;
@@ -249,7 +256,7 @@ function periodLabel(rows) {
   if (RANGE !== 'all' && DATA.daily.length >= Number(RANGE)) return `直近${RANGE === '365' ? '1年' : RANGE + '日'}`;
   return `記録のある${rows.length}日間（${md(rows[0].date)}〜）`;
 }
-const SUM_KEYS = ['cc_minutes', 'claude_chat_minutes', 'chatgpt_minutes', 'cc_cost_usd'];
+const SUM_KEYS = ['cc_minutes', 'claude_chat_minutes', 'chatgpt_minutes', 'codex_minutes', 'cc_cost_usd'];
 function withHours(o) { for (const se of SERIES) o[se.key] = (o[se.min] || 0) / 60; return o; }
 function toBuckets(rows) {
   const keys = SUM_KEYS;
@@ -422,11 +429,11 @@ function columnChart(host, opt) {
     } else if (e.key === 'Escape') hide();
   });
 }
-// その期間（first〜last）のデータが無いなら理由を返す。Claude Codeは古い記録がPCから消える、チャットはエクスポート待ち
+// その期間（first〜last）のデータが無いなら理由を返す。Claude Code・Codexは古い記録がPCから消える、チャットはエクスポート待ち
 function missing(se, first, last = first) {
   if (!se.src || !first) return '';
   const s = DATA.sources[se.src];
-  if (se.src === 'claude_code') return !s || !s.from || last < s.from ? '記録なし' : '';
+  if (se.auto) return !s || !s.from || last < s.from ? '記録なし' : '';
   return !s || !s.until || first > s.until ? '未取込' : '';
 }
 function colPath(x, top, w, h, r) {
@@ -461,7 +468,7 @@ function render() {
   // API換算は、Claude Codeの記録がある日数ぶんのサブスク代と比べる
   const planUsdForPeriod = plan.monthly_usd * ccDays / 30.4;
   const ratio = ccDays ? costUsd / planUsdForPeriod : 0;
-  const has = se => se.src === 'claude_code' || !!(src[se.src] && src[se.src].until);
+  const has = se => se.src === 'claude_code' || !!(src[se.src] && (se.auto ? src[se.src].from : src[se.src].until));
 
   // リード文
   const lead = document.getElementById('lead');
@@ -480,21 +487,23 @@ function render() {
   if (gaps) parts.push(el('span', 'aside', gaps));
   lead.replaceChildren(...parts);
 
-  // 作業時間（3つを積み上げ）
+  // 作業時間（SERIESを積み上げ）
   const b = toBuckets(rows);
+  const codexFrom = src.codex && src.codex.from;
   const tot = it => SERIES.reduce((t, se) => t + it[se.key], 0);
   const maxItem = b.list.reduce((a, it) => (tot(it) > a.t ? { t: tot(it), it } : a), { t: -1 });
   document.getElementById('note-hours').textContent =
     `1日平均 ${trim0(minTotal / 60 / days)}時間。いちばん長かったのは ${maxItem.it ? maxItem.it.title : '-'} の ${trim0(maxItem.t)}時間。` +
     (b.unit === '週' ? '（長い期間は週ごとに合計）' : '') +
-    (ccFrom && rows[0].date < ccFrom ? `Claude Codeは${md(ccFrom)}より前の記録がPCに残っていないため、それより前は入っていません。` : '');
-  document.getElementById('legend-hours').replaceChildren(...SERIES.map(se => {
+    (ccFrom && rows[0].date < ccFrom ? `Claude Codeは${md(ccFrom)}より前の記録がPCに残っていないため、それより前は入っていません。` : '') +
+    (codexFrom && rows[0].date < codexFrom ? `Codexは${md(codexFrom)}からの記録です。` : '');
+  document.getElementById('legend-hours').replaceChildren(...STACK.map(se => {
     const i = el('i'); i.style.background = se.color; return el('span', null, i, se.name);
   }));
   columnChart(document.getElementById('chart-hours'), {
-    items: b.list, series: SERIES,
+    items: b.list, series: STACK,
     axisFmt: v => `${trim0(v)}時間`, valueFmt: v => `${trim0(v)}時間`, capMode: 'max',
-    ariaLabel: `${b.unit}ごとのAIとの作業時間（Claude Code・claude.ai・ChatGPT）の積み上げ棒グラフ。数値は下の表にあります。`,
+    ariaLabel: `${b.unit}ごとのAIとの作業時間（${SERIES.map(se => se.name).join('・')}）の積み上げ棒グラフ。数値は下の表にあります。`,
   });
 
   // API換算（月別）：Claude Codeの記録がある月だけ
@@ -521,7 +530,7 @@ function render() {
 function chatGapNote(rows) {
   const last = rows[rows.length - 1].date;
   const notes = [];
-  for (const se of SERIES.slice(1)) {
+  for (const se of SERIES.filter(se => !se.auto)) {
     const s = DATA.sources[se.src];
     if (!s || !s.until) notes.push(`${se.name}は未取り込み`);
     else if (s.until < last) notes.push(`${se.name}は${md(s.until)}まで`);
@@ -535,7 +544,7 @@ const ccMissing = (first, last) => missing(SERIES[0], first, last);
 const ccPartial = mo => { const f = DATA.sources.claude_code.from; return f && mo.firstDate < f ? ` ※${md(f)}〜` : ''; };
 function renderTables(rows, ms, planYen) {
   const mt = document.getElementById('table-month');
-  const head = ['月', '作業時間', 'Claude Code', 'claude.ai', 'ChatGPT', 'Claude Code API換算', '月額比'];
+  const head = ['月', '作業時間', ...SERIES.map(se => se.name), 'Claude Code API換算', '月額比'];
   mt.replaceChildren(el('thead', null, el('tr', null, ...head.map(h => el('th', null, h)))));
   const tb = el('tbody');
   for (const mo of [...ms].reverse()) {
@@ -549,7 +558,7 @@ function renderTables(rows, ms, planYen) {
   mt.append(tb);
 
   const dt = document.getElementById('table-day');
-  const dh = ['日付', 'Claude Code', 'claude.ai', 'ChatGPT', 'Claude Code API換算'];
+  const dh = ['日付', ...SERIES.map(se => se.name), 'Claude Code API換算'];
   dt.replaceChildren(el('thead', null, el('tr', null, ...dh.map(h => el('th', null, h)))));
   const db = el('tbody');
   for (const r of [...rows].reverse()) {
@@ -573,18 +582,21 @@ function renderSources() {
   const ccItems = pcs.map((p, i) => item(p.name ? `Claude Code（${p.name}）` : 'Claude Code',
     `自動（10分ごと）。${range(p.cc_from, p.cc_until)}` + (p.updated_at ? `。最後に数字が変わったのは${stamp(p.updated_at)}` : '') +
     (i === pcs.length - 1 ? unpriced : '')));
+  const codexItems = pcs.map(p => item(p.name ? `Codex（${p.name}）` : 'Codex',
+    `自動（10分ごと）。${range(p.codex_from, p.codex_until)}`));
   ul.replaceChildren(
     ...ccItems,
+    ...codexItems,
     item('claude.ai', chat(s.claude_chat)),
     item('ChatGPT', chat(s.chatgpt)),
   );
   const method = document.getElementById('method');
   const li = t => el('li', null, t);
   method.replaceChildren(
-    li(`作業時間：やりとり（自分のメッセージ・AIの返答・Claude Codeの作業）の間が${DATA.gap_minutes}分以内の時間を足した延べ時間。Claude Codeを並走させた分はそれぞれ足します（1つのセッションの中のサブエージェントは足しません）。`),
+    li(`作業時間：やりとり（自分のメッセージ・AIの返答・Claude CodeやCodexの作業）の間が${DATA.gap_minutes}分以内の時間を足した延べ時間。Claude Code・Codexを並走させた分はそれぞれ足します（1つのセッションの中のサブエージェントや、Codexの自動レビューは足しません）。`),
     li('claude.ai・ChatGPTは、エクスポートに入っている送信時刻から同じルールで数えます。1回聞いて終わりのやりとりは、返答を読んでいた時間が入らないので短めに出ます。'),
-    li('Claude Codeの記録はPCの中にしか残らないため、集計を入れたPCごとに数えて足しています。集計を入れていないPCで動かした分は入りません。チャットのエクスポートは、2台で取り込んでも二重には数えません。'),
-    li(`API換算：Claude Codeが使ったトークン数 × APIの料金（${DATA.prices_checked_at}時点、1ドル=${DATA.usd_jpy}円）。サブスクなので実際に請求される額ではありません。claude.ai・ChatGPTのチャットはトークン数が分からないため含めていません。`),
+    li('Claude Code・Codexの記録はPCの中にしか残らないため、集計を入れたPCごとに数えて足しています。集計を入れていないPCで動かした分や、クラウドで動かした分は入りません。チャットのエクスポートは、2台で取り込んでも二重には数えません。'),
+    li(`API換算：Claude Codeが使ったトークン数 × APIの料金（${DATA.prices_checked_at}時点、1ドル=${DATA.usd_jpy}円）。サブスクなので実際に請求される額ではありません。Codexのトークン数は記録していますが、料金表がないため含めていません。claude.ai・ChatGPTのチャットはトークン数が分からないため含めていません。`),
     li('「使用上限の何％か」は各サービスの設定画面でしか見られないため載せていません。'),
     li('載せているのは日別の数字だけです。会話の中身・タイトル・作業フォルダ名は載せていません。'),
   );
