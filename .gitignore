@@ -1,0 +1,5 @@
+# PCの中だけに置くもの（GitHubには上げない）
+state/
+imports/
+__pycache__/
+*.tmp

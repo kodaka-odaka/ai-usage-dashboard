@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>AI使用量</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11,11,11,0.10);
+  --wash: rgba(11,11,11,0.05);
+  --s-cc: #f47230;
+  --s-web: #257de0;
+  --s-gpt: #00b894;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255,255,255,0.10);
+    --wash: rgba(255,255,255,0.06);
+    --s-cc: #e76624;
+    --s-web: #338ced;
+    --s-gpt: #00a888;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  min-height: 100vh;
+  background: var(--page);
+  color: var(--text-primary);
+  font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  font-size: 15px;
+  line-height: 1.7;
+  padding: 24px 16px 48px;
+}
+.wrap { max-width: 960px; margin: 0 auto; }
+header h1 { font-size: 20px; margin: 0; font-weight: 700; }
+.sub { color: var(--text-secondary); font-size: 13px; margin: 2px 0 0; }
+.filters { display: flex; gap: 6px; margin: 20px 0 12px; flex-wrap: wrap; }
+.filters button {
+  font: inherit; font-size: 13px; padding: 4px 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
+}
+.filters button[aria-pressed="true"] { color: var(--text-primary); border-color: var(--text-primary); font-weight: 600; }
+.lead { font-size: 17px; line-height: 1.9; margin: 8px 0 20px; }
+.lead strong { font-weight: 700; }
+.lead .aside { display: block; font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
+.card {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+  padding: 18px 18px 12px; margin-bottom: 16px;
+}
+.card h2 { font-size: 16px; margin: 0; font-weight: 700; }
+.note { color: var(--text-secondary); font-size: 13px; margin: 2px 0 8px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin: 4px 0 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.chart { position: relative; width: 100%; touch-action: pan-y; }
+.chart svg { display: block; overflow: visible; }
+.chart svg:focus { outline: none; }
+.chart svg:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 4px; border-radius: 4px; }
+.chart text { font-family: inherit; }
+.tick { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.cap { fill: var(--text-primary); font-size: 11px; font-weight: 600; }
+.ref { fill: var(--text-secondary); font-size: 11px; paint-order: stroke; stroke: var(--surface-1); stroke-width: 4px; }
+#tooltip {
+  position: fixed; z-index: 10; pointer-events: none; min-width: 140px;
+  background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.12); font-size: 12px; line-height: 1.5;
+}
+#tooltip .t { color: var(--text-secondary); margin-bottom: 4px; }
+#tooltip .row { display: flex; align-items: center; gap: 8px; }
+#tooltip .row b { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 4em; text-align: right; }
+#tooltip .row i { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
+#tooltip .row span { color: var(--text-secondary); }
+#tooltip .total { border-top: 1px solid var(--grid); margin-top: 4px; padding-top: 4px; }
+.table-wrap { overflow-x: auto; margin: 8px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; white-space: nowrap; }
+th, td { padding: 6px 10px; border-bottom: 1px solid var(--grid); text-align: right; }
+th { color: var(--text-secondary); font-weight: 600; }
+th:first-child, td:first-child { text-align: left; }
+td { font-variant-numeric: tabular-nums; }
+details { margin: 8px 0; font-size: 13px; }
+summary { cursor: pointer; color: var(--text-secondary); }
+.sources { margin: 8px 0; padding-left: 0; list-style: none; font-size: 14px; }
+.sources li { padding: 8px 0; border-bottom: 1px solid var(--grid); }
+.sources li:last-child { border-bottom: none; }
+.sources .name { font-weight: 600; margin-right: 8px; }
+.sources .state { color: var(--text-secondary); }
+ol.steps { padding-left: 1.4em; margin: 6px 0; }
+footer { color: var(--text-secondary); font-size: 12px; margin-top: 24px; }
+footer ul { padding-left: 1.2em; margin: 4px 0; }
+.empty { color: var(--text-secondary); font-size: 13px; padding: 24px 0; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main class="wrap">
+  <header>
+    <h1>AIにどれだけ手伝ってもらったか</h1>
+    <p class="sub" id="updated">読み込み中…</p>
+  </header>
+
+  <div class="filters" role="group" aria-label="期間">
+    <button type="button" data-range="30">30日</button>
+    <button type="button" data-range="90">90日</button>
+    <button type="button" data-range="365">1年</button>
+    <button type="button" data-range="all">全期間</button>
+  </div>
+
+  <p class="lead" id="lead"></p>
+
+  <section class="card">
+    <h2>毎日の依頼回数</h2>
+    <p class="note" id="note-msgs"></p>
+    <div class="legend" id="legend-msgs"></div>
+    <div class="chart" id="chart-msgs"></div>
+  </section>
+
+  <section class="card">
+    <h2>Claude Codeが動いていた時間</h2>
+    <p class="note" id="note-hours"></p>
+    <div class="chart" id="chart-hours"></div>
+  </section>
+
+  <section class="card">
+    <h2>Claude CodeをAPIで使っていたらいくらか（月別）</h2>
+    <p class="note" id="note-cost"></p>
+    <div class="chart" id="chart-cost"></div>
+  </section>
+
+  <section class="card">
+    <h2>月別のまとめ</h2>
+    <div class="table-wrap"><table id="table-month"></table></div>
+    <details><summary>日別の表</summary><div class="table-wrap"><table id="table-day"></table></div></details>
+  </section>
+
+  <section class="card">
+    <h2>データの取り込み状況</h2>
+    <ul class="sources" id="sources"></ul>
+    <details>
+      <summary>ChatGPT・claude.ai のチャットを取り込む手順（月1回くらい）</summary>
+      <p><b>ChatGPT</b></p>
+      <ol class="steps">
+        <li>設定 → データコントロール → 「データをエクスポートする」</li>
+        <li>届いたメールのリンクからzipをダウンロード（ダウンロードフォルダに置いたままでOK）</li>
+      </ol>
+      <p><b>claude.ai</b></p>
+      <ol class="steps">
+        <li>設定 → プライバシー → 「データをエクスポート」</li>
+        <li>届いたメールのリンクからzipをダウンロード（ダウンロードフォルダに置いたままでOK）</li>
+      </ol>
+      <p>1時間以内の自動更新で取り込まれます。zipには会話の全文が入っていますが、PCの中で数えるだけで、ここに載るのは日別の回数だけです。取り込んだあとのzipは消してかまいません。</p>
+    </details>
+  </section>
+
+  <footer>
+    <b>数え方</b>
+    <ul id="method"></ul>
+  </footer>
+</main>
+<div id="tooltip" role="tooltip" hidden></div>
+</div>
+
+<script>
+'use strict';
+const SERIES = [
+  { key: 'cc_prompts',       name: 'Claude Code', color: 'var(--s-cc)',  src: 'claude_code' },
+  { key: 'claude_chat_msgs', name: 'claude.ai',   color: 'var(--s-web)', src: 'claude_chat' },
+  { key: 'chatgpt_msgs',     name: 'ChatGPT',     color: 'var(--s-gpt)', src: 'chatgpt' },
+];
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+const NS = 'http://www.w3.org/2000/svg';
+let DATA = null;
+let RANGE = localStorage.getItem('ai-usage-range') || '30';
+
+// ---------- 小物 ----------
+function svgEl(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function el(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const md = s => { const d = toDate(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
+const mdw = s => `${md(s)}(${WD[toDate(s).getDay()]})`;
+const num = n => Math.round(n).toLocaleString('ja-JP');
+const trim0 = x => String(+x.toFixed(1));
+const big = x => x >= 100 ? num(x) : trim0(x);
+const hours = min => big(min / 60);
+const yen = usd => usd * DATA.usd_jpy;
+function fmtYen(v) {
+  if (v >= 10000) return `約${big(v / 10000)}万円`;
+  return `約${num(v)}円`;
+}
+const fmtYenAxis = v => v >= 10000 ? `¥${trim0(v / 10000)}万` : `¥${num(v)}`;
+const sum = (rows, key) => rows.reduce((s, r) => s + (r[key] || 0), 0);
+
+function niceTicks(max, count = 4) {
+  if (!(max > 0)) return [0, 1];
+  const raw = max / count;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw - 1e-12);
+  const top = Math.ceil(max / step - 1e-9) * step;
+  const out = [];
+  for (let i = 0; i * step <= top + 1e-9; i++) out.push(+(i * step).toFixed(10));
+  return out;
+}
+
+// ---------- 期間 ----------
+function rangeRows() {
+  const all = DATA.daily;
+  return RANGE === 'all' ? all : all.slice(-Number(RANGE));
+}
+function periodLabel(rows) {
+  if (RANGE !== 'all' && DATA.daily.length >= Number(RANGE)) return `直近${RANGE === '365' ? '1年' : RANGE + '日'}`;
+  return `記録のある${rows.length}日間（${md(rows[0].date)}〜）`;
+}
+function toBuckets(rows) {
+  const keys = ['cc_prompts', 'claude_chat_msgs', 'chatgpt_msgs', 'cc_minutes', 'cc_cost_usd'];
+  if (rows.length <= 92) {
+    return { unit: '日', list: rows.map(r => ({ label: md(r.date), title: mdw(r.date), firstDate: r.date, ...pick(r, keys), cc_hours: (r.cc_minutes || 0) / 60 })) };
+  }
+  const map = new Map();
+  for (const r of rows) {
+    const d = toDate(r.date);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const k = iso(d);
+    if (!map.has(k)) map.set(k, { label: md(k), firstDate: r.date, last: r.date, ...pick({}, keys) });
+    const b = map.get(k);
+    b.last = r.date;
+    for (const key of keys) b[key] += r[key] || 0;
+  }
+  return { unit: '週', list: [...map.values()].map(b => ({ ...b, cc_hours: b.cc_minutes / 60, title: `${md(b.firstDate)}〜${md(b.last)}の週` })) };
+}
+function pick(r, keys) { const o = {}; for (const k of keys) o[k] = r[k] || 0; return o; }
+function months(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    const k = r.date.slice(0, 7);
+    if (!map.has(k)) map.set(k, { key: k, days: [] });
+    map.get(k).days.push(r);
+  }
+  const allFirst = DATA.daily[0].date, allLast = DATA.daily[DATA.daily.length - 1].date;
+  return [...map.values()].map(m => {
+    const [y, mo] = m.key.split('-').map(Number);
+    const daysInMonth = new Date(y, mo, 0).getDate();
+    const o = { key: m.key, label: `${mo}月`, title: `${y}年${mo}月`, ndays: m.days.length, firstDate: m.days[0].date };
+    for (const k of ['cc_prompts', 'claude_chat_msgs', 'chatgpt_msgs', 'cc_minutes', 'cc_cost_usd']) o[k] = sum(m.days, k);
+    o.partial = m.days.length < daysInMonth;
+    o.partialNote = !o.partial ? '' : (m.key === allLast.slice(0, 7) ? '途中' : (m.key === allFirst.slice(0, 7) ? `${md(m.days[0].date)}〜` : ''));
+    o.yen = yen(o.cc_cost_usd);
+    return o;
+  });
+}
+
+// ---------- グラフ ----------
+const tip = document.getElementById('tooltip');
+function showTip(svg, cx, title, rows, total) {
+  tip.replaceChildren(el('div', 't', title));
+  for (const r of rows) {
+    const key = el('i'); key.style.background = r.color || 'transparent';
+    tip.append(el('div', 'row', el('b', null, r.value), key, el('span', null, r.name)));
+  }
+  if (total) tip.append(el('div', 'row total', el('b', null, total.value), el('i'), el('span', null, total.name)));
+  tip.hidden = false;
+  const box = svg.getBoundingClientRect();
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let x = box.left + cx + 12;
+  if (x + tw > window.innerWidth - 8) x = box.left + cx - tw - 12;
+  let y = box.top + 8;
+  if (y < 8) y = 8;
+  tip.style.left = `${Math.max(8, x)}px`;
+  tip.style.top = `${Math.min(y, window.innerHeight - th - 8)}px`;
+}
+function hideTip() { tip.hidden = true; }
+
+function columnChart(host, opt) {
+  const { items, series, axisFmt, valueFmt, refLine, capMode, ariaLabel } = opt;
+  host.replaceChildren();
+  if (!items.length) { host.append(el('p', 'empty', 'データがまだありません')); return; }
+  const W = Math.max(280, host.clientWidth), H = 240;
+  const m = { l: 52, r: 16, t: 22, b: 26 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const n = items.length;
+  const totals = items.map(it => series.reduce((s, se) => s + (it[se.key] || 0), 0));
+  const ticks = niceTicks(Math.max(...totals, refLine ? refLine.value * 1.08 : 0, 1e-9));
+  const yMax = ticks[ticks.length - 1];
+  const y = v => m.t + ph - (v / yMax) * ph;
+  const slot = pw / n;
+  const bw = Math.max(1, Math.min(24, slot - 2));
+
+  const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': ariaLabel, tabindex: 0 }, host);
+  for (const t of ticks) {
+    svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+    svgEl('text', { x: m.l - 8, y: y(t) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = axisFmt(t);
+  }
+  const wash = svgEl('rect', { y: m.t - 4, height: ph + 4, rx: 4, fill: 'var(--wash)', visibility: 'hidden' }, svg);
+
+  items.forEach((it, i) => {
+    const x = m.l + slot * (i + 0.5) - bw / 2;
+    const drawn = series.map(se => it[se.key] || 0);
+    const topIdx = drawn.reduce((a, v, k) => (v > 0 ? k : a), -1);
+    let acc = 0, first = true;
+    series.forEach((se, k) => {
+      const v = drawn[k];
+      if (v <= 0) return;
+      const top = y(acc + v);
+      let bottom = y(acc);
+      if (!first) bottom -= 2; // 積み上げの間の2pxのすき間
+      first = false;
+      acc += v;
+      const hgt = bottom - top;
+      if (hgt < 0.5) return;
+      const r = k === topIdx ? Math.min(4, bw / 2, hgt) : 0;
+      svgEl('path', { d: colPath(x, top, bw, hgt, r), fill: se.color }, svg);
+    });
+  });
+
+  if (refLine) {
+    const ry = y(refLine.value);
+    svgEl('line', { x1: m.l, x2: W - m.r, y1: ry, y2: ry, stroke: 'var(--text-secondary)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+    const label = svgEl('text', { class: 'ref' }, svg);
+    label.textContent = refLine.label;
+    const lw = label.getBBox().width;
+    // 棒と重ならない位置に置く：線の上で、線をまたぐ棒どうしのすき間のうち、いちばん右で入る所
+    const ly = ry - 17;
+    const edges = [m.l];
+    items.forEach((_, i) => {
+      if (totals[i] > 0 && y(totals[i]) < ly + 14) {
+        const bx = m.l + slot * (i + 0.5) - bw / 2;
+        edges.push(bx, bx + bw);
+      }
+    });
+    edges.push(W - m.r);
+    let lx = W - m.r - lw;
+    for (let k = edges.length - 2; k >= 0; k -= 2) {
+      const [a, b] = [edges[k], edges[k + 1]];
+      if (b - a >= lw + 12) { lx = k === edges.length - 2 ? b - lw : (a + b - lw) / 2; break; }
+    }
+    label.setAttribute('x', lx);
+    label.setAttribute('y', ly + 11);
+  }
+
+  const capIdx = capMode === 'all' && n <= 12 ? items.map((_, i) => i).filter(i => totals[i] > 0)
+    : totals.some(v => v > 0) ? [totals.indexOf(Math.max(...totals))] : [];
+  for (const i of capIdx) {
+    svgEl('text', { x: m.l + slot * (i + 0.5), y: y(totals[i]) - 6, 'text-anchor': 'middle', class: 'cap' }, svg).textContent = valueFmt(totals[i]);
+  }
+
+  const step = Math.max(1, Math.ceil(56 / slot));
+  items.forEach((it, i) => {
+    if ((n - 1 - i) % step) return;
+    svgEl('text', { x: m.l + slot * (i + 0.5), y: H - 6, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = it.label;
+  });
+
+  let cur = -1;
+  const show = i => {
+    cur = i;
+    const cx = m.l + slot * (i + 0.5), ww = Math.min(slot, bw + 10);
+    wash.setAttribute('x', cx - ww / 2); wash.setAttribute('width', ww); wash.setAttribute('visibility', 'visible');
+    const it = items[i];
+    const rows = series.map(se => missing(se, it.firstDate)
+      ? { value: '—', name: `${se.name}（未取込）`, color: se.color }
+      : { value: valueFmt(it[se.key] || 0), name: se.tipName || se.name, color: se.color });
+    if (opt.extraTip) rows.push(...opt.extraTip(it));
+    const total = series.length > 1 ? { value: valueFmt(totals[i]), name: '合計' } : null;
+    showTip(svg, cx, it.title, rows, total);
+  };
+  const hide = () => { cur = -1; wash.setAttribute('visibility', 'hidden'); hideTip(); };
+  const hit = svgEl('g', {}, svg);
+  items.forEach((_, i) => {
+    const r = svgEl('rect', { x: m.l + slot * i, y: m.t - 4, width: slot, height: ph + 4, fill: 'transparent' }, hit);
+    r.addEventListener('pointerenter', () => show(i));
+    r.addEventListener('pointerdown', () => show(i));
+  });
+  svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hide(); });
+  svg.addEventListener('blur', hide);
+  svg.addEventListener('focus', () => show(cur >= 0 ? cur : n - 1));
+  svg.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      show(Math.min(n - 1, Math.max(0, (cur < 0 ? n - 1 : cur) + (e.key === 'ArrowRight' ? 1 : -1))));
+    } else if (e.key === 'Escape') hide();
+  });
+}
+// チャットのエクスポートが、その日までまだ届いていないか
+function missing(se, date) {
+  if (!se.src || se.src === 'claude_code' || !date) return false;
+  const s = DATA.sources[se.src];
+  return !s || !s.until || date > s.until;
+}
+function colPath(x, top, w, h, r) {
+  const b = top + h;
+  if (r <= 0) return `M${x},${b}V${top}H${x + w}V${b}Z`;
+  return `M${x},${b}V${top + r}Q${x},${top} ${x + r},${top}H${x + w - r}Q${x + w},${top} ${x + w},${top + r}V${b}Z`;
+}
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.chart')) hideTip(); });
+
+// ---------- 描画 ----------
+function render() {
+  if (!DATA || !DATA.daily.length) {
+    document.getElementById('updated').textContent = 'まだデータがありません';
+    return;
+  }
+  document.querySelectorAll('.filters button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.range === RANGE)));
+  const rows = rangeRows();
+  const src = DATA.sources;
+  const plan = DATA.plans.claude;
+  const updated = DATA.updated_at ? new Date(DATA.updated_at) : null;
+  document.getElementById('updated').textContent = updated
+    ? `データ更新 ${updated.getMonth() + 1}/${updated.getDate()} ${String(updated.getHours()).padStart(2, '0')}:${String(updated.getMinutes()).padStart(2, '0')}（PCが起動していれば1時間ごとに更新）`
+    : '';
+
+  // 期間の集計
+  const days = rows.length;
+  const req = { cc: sum(rows, 'cc_prompts'), web: sum(rows, 'claude_chat_msgs'), gpt: sum(rows, 'chatgpt_msgs') };
+  const reqTotal = req.cc + req.web + req.gpt;
+  const min = sum(rows, 'cc_minutes');
+  const costUsd = sum(rows, 'cc_cost_usd');
+  const planUsdForPeriod = plan.monthly_usd * days / 30.4;
+  const ratio = costUsd / planUsdForPeriod;
+
+  // リード文
+  const lead = document.getElementById('lead');
+  const parts = [
+    `${periodLabel(rows)}で、AIに`, el('strong', null, `${num(reqTotal)}回`), '依頼しました（1日平均',
+    el('strong', null, `${trim0(reqTotal / days)}回`), '）。',
+    'Claude Codeは約', el('strong', null, `${hours(min)}時間`), '動き、APIで同じだけ使うと',
+    el('strong', null, fmtYen(yen(costUsd))), 'かかる量です（同じ期間の', `${plan.name}の料金 ${fmtYen(yen(planUsdForPeriod))} の`,
+    el('strong', null, `約${trim0(ratio)}倍`), '）。',
+  ];
+  const gaps = chatGapNote(rows);
+  if (gaps) parts.push(el('span', 'aside', gaps));
+  lead.replaceChildren(...parts);
+
+  // 依頼回数
+  const b = toBuckets(rows);
+  const maxItem = b.list.reduce((a, it) => { const t = it.cc_prompts + it.claude_chat_msgs + it.chatgpt_msgs; return t > a.t ? { t, it } : a; }, { t: -1 });
+  document.getElementById('note-msgs').textContent =
+    `1日平均 ${trim0(reqTotal / days)}回。いちばん多かったのは ${maxItem.it ? maxItem.it.title : '-'} の ${num(maxItem.t)}回。` + (b.unit === '週' ? '（長い期間は週ごとに合計）' : '');
+  const legend = document.getElementById('legend-msgs');
+  legend.replaceChildren(...SERIES.map(se => { const i = el('i'); i.style.background = se.color; return el('span', null, i, se.name); }));
+  columnChart(document.getElementById('chart-msgs'), {
+    items: b.list, series: SERIES, axisFmt: v => num(v), valueFmt: v => `${num(v)}回`, capMode: 'max',
+    ariaLabel: `${b.unit}ごとの依頼回数の積み上げ棒グラフ。数値は下の表にあります。`,
+  });
+
+  // 稼働時間
+  document.getElementById('note-hours').textContent =
+    `合計 約${hours(min)}時間、1日平均 ${trim0(min / 60 / days)}時間。やりとりの間が${DATA.gap_minutes}分以内の時間を足した目安です。`;
+  columnChart(document.getElementById('chart-hours'), {
+    items: b.list, series: [{ key: 'cc_hours', name: 'Claude Code', tipName: '稼働', color: 'var(--s-cc)' }],
+    axisFmt: v => `${trim0(v)}時間`, valueFmt: v => `${trim0(v)}時間`, capMode: 'max',
+    ariaLabel: `${b.unit}ごとのClaude Code稼働時間の棒グラフ。数値は下の表にあります。`,
+  });
+
+  // API換算（月別）
+  const ms = months(rows);
+  const planYen = yen(plan.monthly_usd);
+  const lastM = ms[ms.length - 1];
+  document.getElementById('note-cost').textContent =
+    `${lastM.label}${lastM.partialNote === '途中' ? 'はこれまでに' : 'は'} ${fmtYen(lastM.yen)}ぶん（${plan.name}の月額 ${fmtYen(planYen)} の約${trim0(lastM.yen / planYen)}倍）。横線が月額です。`;
+  columnChart(document.getElementById('chart-cost'), {
+    items: ms.map(mo => ({ ...mo, label: mo.label + (mo.partialNote === '途中' ? '（途中）' : ''), title: mo.title + (mo.partialNote ? `（${mo.partialNote}）` : '') })),
+    series: [{ key: 'yen', name: 'API換算', color: 'var(--s-cc)' }],
+    axisFmt: fmtYenAxis, valueFmt: v => fmtYen(v), capMode: 'all',
+    refLine: { value: planYen, label: `月額 ${fmtYen(planYen).replace('約', '')}` },
+    extraTip: it => [{ value: `$${num(it.cc_cost_usd)}`, name: 'ドル' }, { value: `${trim0(it.yen / planYen)}倍`, name: '月額比' }],
+    ariaLabel: '月別のClaude Code API換算額の棒グラフ。月額の線つき。数値は下の表にあります。',
+  });
+
+  renderTables(rows, ms, planYen);
+  renderSources();
+}
+
+function chatGapNote(rows) {
+  const last = rows[rows.length - 1].date;
+  const notes = [];
+  for (const se of SERIES.slice(1)) {
+    const s = DATA.sources[se.src];
+    if (!s || !s.until) notes.push(`${se.name}は未取り込み`);
+    else if (s.until < last) notes.push(`${se.name}は${md(s.until)}まで`);
+  }
+  if (!notes.length) return '';
+  return `※ チャットのデータ：${notes.join('、')}（エクスポートを取り込むと反映されます）`;
+}
+
+const chatCell = (se, date, v) => el('td', null, missing(se, date) ? '—' : num(v));
+function renderTables(rows, ms, planYen) {
+  const mt = document.getElementById('table-month');
+  const head = ['月', '依頼回数', 'Claude Code', 'claude.ai', 'ChatGPT', 'Claude Code稼働', 'API換算', '月額比'];
+  mt.replaceChildren(el('thead', null, el('tr', null, ...head.map(h => el('th', null, h)))));
+  const tb = el('tbody');
+  for (const mo of [...ms].reverse()) {
+    tb.append(el('tr', null,
+      el('td', null, mo.title + (mo.partialNote ? `（${mo.partialNote}）` : '')),
+      el('td', null, num(mo.cc_prompts + mo.claude_chat_msgs + mo.chatgpt_msgs)),
+      el('td', null, num(mo.cc_prompts)), chatCell(SERIES[1], mo.firstDate, mo.claude_chat_msgs), chatCell(SERIES[2], mo.firstDate, mo.chatgpt_msgs),
+      el('td', null, `${hours(mo.cc_minutes)}時間`),
+      el('td', null, `¥${num(mo.yen)}（$${num(mo.cc_cost_usd)}）`),
+      el('td', null, `${trim0(mo.yen / planYen)}倍`)));
+  }
+  mt.append(tb);
+
+  const dt = document.getElementById('table-day');
+  const dh = ['日付', 'Claude Code', 'claude.ai', 'ChatGPT', '稼働', 'API換算'];
+  dt.replaceChildren(el('thead', null, el('tr', null, ...dh.map(h => el('th', null, h)))));
+  const db = el('tbody');
+  for (const r of [...rows].reverse()) {
+    db.append(el('tr', null, el('td', null, mdw(r.date)), el('td', null, num(r.cc_prompts)), chatCell(SERIES[1], r.date, r.claude_chat_msgs),
+      chatCell(SERIES[2], r.date, r.chatgpt_msgs), el('td', null, `${hours(r.cc_minutes)}時間`), el('td', null, `¥${num(yen(r.cc_cost_usd))}`)));
+  }
+  dt.append(db);
+}
+
+function renderSources() {
+  const s = DATA.sources;
+  const ul = document.getElementById('sources');
+  const item = (name, state) => el('li', null, el('span', 'name', name), el('span', 'state', state));
+  const cc = s.claude_code;
+  const chat = x => x && x.until ? `${md(x.until)}までのデータ（${x.imported_at ? new Date(x.imported_at).toLocaleDateString('ja-JP') + 'に取り込み' : ''}）` : '未取り込み。下の手順でエクスポートしてください';
+  ul.replaceChildren(
+    item('Claude Code', `自動（1時間ごと）。${cc.from ? md(cc.from) + '〜' + md(cc.until) + 'の記録' : '記録なし'}` +
+      (cc.unpriced_models && cc.unpriced_models.length ? `。料金表にないモデル（API換算に含めていない）：${cc.unpriced_models.join(', ')}` : '')),
+    item('claude.ai', chat(s.claude_chat)),
+    item('ChatGPT', chat(s.chatgpt)),
+  );
+  const method = document.getElementById('method');
+  const li = t => el('li', null, t);
+  method.replaceChildren(
+    li('依頼回数：自分が送ったメッセージの数。Claude Codeはツールの結果や自動で入るメッセージを除いて数えています。'),
+    li(`稼働時間：Claude Codeのやりとりの間が${DATA.gap_minutes}分以内の時間を足した目安。サブエージェントの並行作業は足していません。`),
+    li(`API換算：Claude Codeが使ったトークン数 × APIの料金（${DATA.prices_checked_at}時点、1ドル=${DATA.usd_jpy}円）。サブスクなので実際に請求される額ではありません。claude.ai・ChatGPTのチャットはトークン数が分からないため含めていません。`),
+    li('「使用上限の何％か」は各サービスの設定画面でしか見られないため載せていません。'),
+    li('載せているのは日別の数字だけです。会話の中身・タイトル・作業フォルダ名は載せていません。'),
+  );
+}
+
+// ---------- 起動 ----------
+async function load() {
+  try {
+    const r = await fetch('data/usage.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    DATA = await r.json();
+    render();
+  } catch (e) {
+    if (!DATA) document.getElementById('updated').textContent = 'データを読み込めませんでした';
+  }
+}
+document.querySelectorAll('.filters button').forEach(btn => btn.addEventListener('click', () => {
+  RANGE = btn.dataset.range;
+  localStorage.setItem('ai-usage-range', RANGE);
+  render();
+}));
+let resizeTimer;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
+setInterval(() => { if (!document.hidden) load(); }, 10 * 60 * 1000);
+load();
+</script>
+</body>
+</html>

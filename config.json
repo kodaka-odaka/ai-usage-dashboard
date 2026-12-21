@@ -1,0 +1,10 @@
+{
+  "claude_code_dir": "~/.claude/projects",
+  "import_dirs": ["imports", "~/Downloads"],
+  "plans": {
+    "claude":  { "name": "Claude Max 5x", "monthly_usd": 100 },
+    "chatgpt": { "name": "ChatGPT Pro",   "monthly_usd": 200 }
+  },
+  "usd_jpy": 150,
+  "git_push": true
+}
