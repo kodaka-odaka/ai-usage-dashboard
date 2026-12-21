@@ -3,7 +3,7 @@
 ChatGPT と Claude にどれだけ手伝ってもらっているかを、日別の数字で見るためのページ。
 
 - **Claude Code**：PCに残る記録（`~/.claude/projects`）から、1時間ごとに自動で集計する
-- **claude.ai / ChatGPT のチャット**：各サービスの「データをエクスポート」で届くzipを、ダウンロードフォルダに置いておくと次の更新で取り込む（月1回くらい）
+- **claude.ai / ChatGPT のチャット**：各サービスの「データをエクスポート」で届くzipを、ダウンロードフォルダに置いておくと次の更新で取り込む（月1回くらい）。claude.aiはファイルの一覧（manifest〜.json）で届くので、その中の `conversations-000.zip` だけをブラウザで保存する（リンクは24時間有効・1回で切れることがある。コマンドからはCloudflareに止められるのでブラウザで開く）
 - 集計した**数字だけ**を `docs/data/usage.json` に書き、GitHubにpushする。GitHub Pagesの `docs/index.html` がそれを表示する
 
 ## 見られるもの

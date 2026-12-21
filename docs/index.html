@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>AI使用量</title>
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
 .viz-root {
   color-scheme: light;
@@ -156,7 +159,7 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
       <p><b>claude.ai</b></p>
       <ol class="steps">
         <li>設定 → プライバシー → 「データをエクスポート」</li>
-        <li>届いたメールのリンクからzipをダウンロード（ダウンロードフォルダに置いたままでOK）</li>
+        <li>届いたメールからダウンロード。ファイルの一覧（manifest〜.json）が届いた場合は、その中の <b>conversations-000.zip</b> のリンクだけを開いて保存（ほかのファイルは不要。リンクは24時間で切れ、1回使うと切れることがあります）</li>
       </ol>
       <p>1時間以内の自動更新で取り込まれます。zipには会話の全文が入っていますが、PCの中で数えるだけで、ここに載るのは日別の数字だけです。取り込んだあとのzipは消してかまいません。</p>
     </details>
@@ -262,7 +265,8 @@ function months(rows) {
   return [...map.values()].map(m => {
     const [y, mo] = m.key.split('-').map(Number);
     const daysInMonth = new Date(y, mo, 0).getDate();
-    const o = { key: m.key, label: `${mo}月`, title: `${y}年${mo}月`, ndays: m.days.length, firstDate: m.days[0].date };
+    const o = { key: m.key, label: `${mo}月`, title: `${y}年${mo}月`, ndays: m.days.length,
+      firstDate: m.days[0].date, lastDate: m.days[m.days.length - 1].date };
     for (const k of SUM_KEYS) o[k] = sum(m.days, k);
     o.partial = m.days.length < daysInMonth;
     o.partialNote = !o.partial ? '' : (m.key === allLast.slice(0, 7) ? '途中' : (m.key === allFirst.slice(0, 7) ? `${md(m.days[0].date)}〜` : ''));
@@ -377,9 +381,11 @@ function columnChart(host, opt) {
     const cx = m.l + slot * (i + 0.5), ww = Math.min(slot, bw + 10);
     wash.setAttribute('x', cx - ww / 2); wash.setAttribute('width', ww); wash.setAttribute('visibility', 'visible');
     const it = items[i];
-    const rows = series.map(se => missing(se, it.firstDate)
-      ? { value: '—', name: `${se.name}（未取込）`, color: se.color }
-      : { value: valueFmt(it[se.key] || 0), name: se.tipName || se.name, color: se.color });
+    const rows = series.map(se => {
+      const why = missing(se, it.firstDate, it.last || it.firstDate);
+      return why ? { value: '—', name: `${se.name}（${why}）`, color: se.color }
+        : { value: valueFmt(it[se.key] || 0), name: se.tipName || se.name, color: se.color };
+    });
     if (opt.extraTip) rows.push(...opt.extraTip(it));
     const total = series.length > 1 ? { value: valueFmt(totals[i]), name: '合計' } : null;
     showTip(svg, cx, it.title, rows, total);
@@ -401,11 +407,12 @@ function columnChart(host, opt) {
     } else if (e.key === 'Escape') hide();
   });
 }
-// チャットのエクスポートが、その日までまだ届いていないか
-function missing(se, date) {
-  if (!se.src || se.src === 'claude_code' || !date) return false;
+// その期間（first〜last）のデータが無いなら理由を返す。Claude Codeは古い記録がPCから消える、チャットはエクスポート待ち
+function missing(se, first, last = first) {
+  if (!se.src || !first) return '';
   const s = DATA.sources[se.src];
-  return !s || !s.until || date > s.until;
+  if (se.src === 'claude_code') return !s || !s.from || last < s.from ? '記録なし' : '';
+  return !s || !s.until || first > s.until ? '未取込' : '';
 }
 function colPath(x, top, w, h, r) {
   const b = top + h;
@@ -434,8 +441,11 @@ function render() {
   const min = Object.fromEntries(SERIES.map(se => [se.src, sum(rows, se.min)]));
   const minTotal = SERIES.reduce((t, se) => t + min[se.src], 0);
   const costUsd = sum(rows, 'cc_cost_usd');
-  const planUsdForPeriod = plan.monthly_usd * days / 30.4;
-  const ratio = costUsd / planUsdForPeriod;
+  const ccFrom = src.claude_code && src.claude_code.from;
+  const ccDays = ccFrom ? rows.filter(r => r.date >= ccFrom).length : 0;
+  // API換算は、Claude Codeの記録がある日数ぶんのサブスク代と比べる
+  const planUsdForPeriod = plan.monthly_usd * ccDays / 30.4;
+  const ratio = ccDays ? costUsd / planUsdForPeriod : 0;
   const has = se => se.src === 'claude_code' || !!(src[se.src] && src[se.src].until);
 
   // リード文
@@ -445,10 +455,12 @@ function render() {
   const parts = [
     `${periodLabel(rows)}で、AIと約`, el('strong', null, `${hours(minTotal)}時間`), '作業しました（1日平均',
     el('strong', null, `${trim0(minTotal / 60 / days)}時間`), `${breakdown}）。`,
-    'Claude CodeをAPIで同じだけ使うと', el('strong', null, fmtYen(yen(costUsd))),
-    'かかる量です（同じ期間の', `${plan.name}の料金 ${fmtYen(yen(planUsdForPeriod))} の`,
-    el('strong', null, `約${trim0(ratio)}倍`), '）。',
   ];
+  if (ccDays) {
+    parts.push('Claude CodeをAPIで同じだけ使うと', el('strong', null, fmtYen(yen(costUsd))),
+      `かかる量です（${ccDays < days ? `記録のある${md(ccFrom)}からの` : '同じ期間の'}${plan.name}の料金 ${fmtYen(yen(planUsdForPeriod))} の`,
+      el('strong', null, `約${trim0(ratio)}倍`), '）。');
+  }
   const gaps = chatGapNote(rows);
   if (gaps) parts.push(el('span', 'aside', gaps));
   lead.replaceChildren(...parts);
@@ -459,7 +471,8 @@ function render() {
   const maxItem = b.list.reduce((a, it) => (tot(it) > a.t ? { t: tot(it), it } : a), { t: -1 });
   document.getElementById('note-hours').textContent =
     `1日平均 ${trim0(minTotal / 60 / days)}時間。いちばん長かったのは ${maxItem.it ? maxItem.it.title : '-'} の ${trim0(maxItem.t)}時間。` +
-    (b.unit === '週' ? '（長い期間は週ごとに合計）' : '');
+    (b.unit === '週' ? '（長い期間は週ごとに合計）' : '') +
+    (ccFrom && rows[0].date < ccFrom ? `Claude Codeは${md(ccFrom)}より前の記録がPCに残っていないため、それより前は入っていません。` : '');
   document.getElementById('legend-hours').replaceChildren(...SERIES.map(se => {
     const i = el('i'); i.style.background = se.color; return el('span', null, i, se.name);
   }));
@@ -469,14 +482,16 @@ function render() {
     ariaLabel: `${b.unit}ごとのAIとの作業時間（Claude Code・claude.ai・ChatGPT）の積み上げ棒グラフ。数値は下の表にあります。`,
   });
 
-  // API換算（月別）
+  // API換算（月別）：Claude Codeの記録がある月だけ
   const ms = months(rows);
+  const msCC = ms.filter(mo => ccFrom && mo.lastDate >= ccFrom)
+    .map(mo => (mo.firstDate < ccFrom && !mo.partialNote ? { ...mo, partialNote: `${md(ccFrom)}〜` } : mo));
   const planYen = yen(plan.monthly_usd);
-  const lastM = ms[ms.length - 1];
+  const lastM = msCC[msCC.length - 1] || { label: '', yen: 0, partialNote: '' };
   document.getElementById('note-cost').textContent =
     `${lastM.label}${lastM.partialNote === '途中' ? 'はこれまでに' : 'は'} ${fmtYen(lastM.yen)}ぶん（${plan.name}の月額 ${fmtYen(planYen)} の約${trim0(lastM.yen / planYen)}倍）。横線が月額です。`;
   columnChart(document.getElementById('chart-cost'), {
-    items: ms.map(mo => ({ ...mo, label: mo.label + (mo.partialNote === '途中' ? '（途中）' : ''), title: mo.title + (mo.partialNote ? `（${mo.partialNote}）` : '') })),
+    items: msCC.map(mo => ({ ...mo, label: mo.label + (mo.partialNote === '途中' ? '（途中）' : ''), title: mo.title + (mo.partialNote ? `（${mo.partialNote}）` : '') })),
     series: [{ key: 'yen', name: 'API換算', color: 'var(--s-cc)' }],
     axisFmt: fmtYenAxis, valueFmt: v => fmtYen(v), capMode: 'all',
     refLine: { value: planYen, label: `月額 ${fmtYen(planYen).replace('約', '')}` },
@@ -500,7 +515,9 @@ function chatGapNote(rows) {
   return `※ チャットのデータ：${notes.join('、')}（エクスポートを取り込むと反映されます）`;
 }
 
-const hcell = (se, date, minutes) => el('td', null, missing(se, date) ? '—' : `${hours(minutes)}時間`);
+const hcell = (se, first, last, minutes) => el('td', null, missing(se, first, last) ? '—' : `${hours(minutes)}時間`);
+const ccMissing = (first, last) => missing(SERIES[0], first, last);
+const ccPartial = mo => { const f = DATA.sources.claude_code.from; return f && mo.firstDate < f ? ` ※${md(f)}〜` : ''; };
 function renderTables(rows, ms, planYen) {
   const mt = document.getElementById('table-month');
   const head = ['月', '作業時間', 'Claude Code', 'claude.ai', 'ChatGPT', 'Claude Code API換算', '月額比'];
@@ -510,9 +527,9 @@ function renderTables(rows, ms, planYen) {
     tb.append(el('tr', null,
       el('td', null, mo.title + (mo.partialNote ? `（${mo.partialNote}）` : '')),
       el('td', null, `${hours(SERIES.reduce((t, se) => t + mo[se.min], 0))}時間`),
-      ...SERIES.map(se => hcell(se, mo.firstDate, mo[se.min])),
-      el('td', null, `¥${num(mo.yen)}（$${num(mo.cc_cost_usd)}）`),
-      el('td', null, `${trim0(mo.yen / planYen)}倍`)));
+      ...SERIES.map(se => hcell(se, mo.firstDate, mo.lastDate, mo[se.min])),
+      el('td', null, ccMissing(mo.firstDate, mo.lastDate) ? '—' : `¥${num(mo.yen)}（$${num(mo.cc_cost_usd)}）` + ccPartial(mo)),
+      el('td', null, ccMissing(mo.firstDate, mo.lastDate) ? '—' : `${trim0(mo.yen / planYen)}倍`)));
   }
   mt.append(tb);
 
@@ -521,8 +538,8 @@ function renderTables(rows, ms, planYen) {
   dt.replaceChildren(el('thead', null, el('tr', null, ...dh.map(h => el('th', null, h)))));
   const db = el('tbody');
   for (const r of [...rows].reverse()) {
-    db.append(el('tr', null, el('td', null, mdw(r.date)), ...SERIES.map(se => hcell(se, r.date, r[se.min] || 0)),
-      el('td', null, `¥${num(yen(r.cc_cost_usd))}`)));
+    db.append(el('tr', null, el('td', null, mdw(r.date)), ...SERIES.map(se => hcell(se, r.date, r.date, r[se.min] || 0)),
+      el('td', null, ccMissing(r.date, r.date) ? '—' : `¥${num(yen(r.cc_cost_usd))}`)));
   }
   dt.append(db);
 }
