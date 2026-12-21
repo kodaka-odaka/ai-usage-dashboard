@@ -31,7 +31,7 @@ PCS_DIR = DATA_DIR / "pcs"
 LOCAL_CFG = ROOT / "config.local.json"  # PCごとの設定（gitに上げない）
 LOG = STATE / "update.log"
 GAP_MINUTES = 5  # やりとりの間がこれより空いたら「休憩」とみなす
-STATE_VERSION = 1
+STATE_VERSION = 2  # 発言ごとに持ち、引き継ぎでコピーされた発言を二重に数えない版
 CODEX_STATE_VERSION = 1
 CHAT_STATE_VERSION = 2  # 時間も数えるようにした版
 
@@ -170,12 +170,20 @@ def is_human_prompt(entry, msg):
     return not text.lstrip().startswith(SKIP_PREFIXES)
 
 
-def summarize_cc_file(path, is_subagent, prices):
-    days = defaultdict(lambda: defaultdict(float))
-    usage_by_key = {}
-    times = []
+def ts_date(ts):
+    return dt.datetime.fromtimestamp(ts).date().isoformat()
+
+
+def read_cc_file(path):
+    """Claude Code の記録1ファイル分を、発言ごとの最小限の数字にして返す（中身は残さない）。
+
+    会話を引き継ぐと、それまでの発言が新しいファイルにそのままコピーされる（uuid も時刻も同じ）。
+    ファイルごとに合計すると二重になるので、発言単位で返し、collect_claude_code で重複を除いて足す。
+    """
+    msgs = []   # [uuid, 時刻（秒）, 自分の依頼なら1]
+    usage = {}  # 応答のキー: [時刻, モデル, 出力, 入力, キャッシュ読込, キャッシュ書込5分, 同1時間, fastなら1]
     with open(path, encoding="utf-8", errors="replace") as fh:
-        for line in fh:
+        for n, line in enumerate(fh):
             try:
                 d = json.loads(line)
             except ValueError:
@@ -188,31 +196,93 @@ def summarize_cc_file(path, is_subagent, prices):
             t = parse_ts(d.get("timestamp"))
             if t is None:
                 continue
+            ts = round(t.timestamp(), 3)
+            uid = d.get("uuid") or f"{path.name}#{n}"
             msg = d.get("message") if isinstance(d.get("message"), dict) else {}
             if typ == "assistant" and isinstance(msg.get("usage"), dict):
                 # ストリーミングで同じ応答が複数行に分かれるので、id+requestId で1つにまとめる
-                key = (msg.get("id") or d.get("uuid"), d.get("requestId"))
-                out = msg["usage"].get("output_tokens") or 0
-                prev = usage_by_key.get(key)
+                key = f"{msg.get('id') or uid}|{d.get('requestId')}"
+                u = msg["usage"]
+                out = u.get("output_tokens") or 0
+                prev = usage.get(key)
                 if prev is None or out >= prev[2]:
-                    usage_by_key[key] = (prev[0] if prev else t, msg.get("model") or "", out, msg["usage"])
-            elif typ == "user" and not is_subagent and is_human_prompt(d, msg):
-                days[local_date(t)]["cc_prompts"] += 1
-            times.append(t)
+                    cc = u.get("cache_creation") or {}
+                    w5, w1 = cc.get("ephemeral_5m_input_tokens"), cc.get("ephemeral_1h_input_tokens")
+                    if w5 is None and w1 is None:
+                        w5, w1 = u.get("cache_creation_input_tokens") or 0, 0
+                    usage[key] = [prev[0] if prev else ts, msg.get("model") or "", out,
+                                  u.get("input_tokens") or 0, u.get("cache_read_input_tokens") or 0,
+                                  w5 or 0, w1 or 0, 1 if u.get("speed") == "fast" else 0]
+            prompt = 1 if typ == "user" and is_human_prompt(d, msg) else 0
+            msgs.append([uid, ts, prompt])
+    msgs.sort(key=lambda m: m[1])
+    return {"msgs": msgs, "usage": usage}
 
+
+def collect_claude_code(cfg, prices):
+    base = expand(cfg["claude_code_dir"])
+    state_path = STATE / "claude_code.json"
+    state = load_json(state_path, {})
+    # 版1はファイルごとの日別合計だけを持っていた。残っているファイルは読み直し、消えたファイルの分は合計のまま使う
+    files = state.get("files", {}) if state.get("version") in (1, STATE_VERSION) else {}
+    changed = 0
+    if base.exists():
+        for f in base.glob("**/*.jsonl"):
+            rel = f.relative_to(base).as_posix()
+            st = f.stat()
+            sig = f"{st.st_size}:{int(st.st_mtime)}"
+            ent = files.get(rel)
+            if ent and ent.get("sig") == sig and "msgs" in ent:
+                continue
+            files[rel] = {"sig": sig, **read_cc_file(f)}
+            changed += 1
+    # 消えたファイル（Claude Codeは古い記録を自動削除する）の分も残しておく
+    save_json(state_path, {"version": STATE_VERSION, "files": files})
+
+    daily = defaultdict(lambda: defaultdict(float))
     unpriced = set()
-    for t, model, out, u in usage_by_key.values():
+    seen_msgs, seen_pairs, usage = set(), set(), {}
+    dup = 0
+
+    def started(item):
+        msgs = item[1].get("msgs") or [[None, 0, 0]]
+        return (msgs[0][1], item[0])
+
+    # 古い会話から順に足す。引き継ぎでコピーされた発言は、元の会話の分として1回だけ数える
+    for rel, ent in sorted(files.items(), key=started):
+        if "msgs" not in ent:  # 版1の合計だけが残っている、もう消えたファイル
+            unpriced.update(ent.get("unpriced", []))
+            for day, vals in ent.get("days", {}).items():
+                for k, v in vals.items():
+                    daily[day][k] += v
+            continue
+        sub = "/subagents/" in rel
+        msgs = ent["msgs"]
+        new_days = set()
+        for uid, ts, prompt in msgs:
+            if uid in seen_msgs:
+                dup += 1
+                continue
+            seen_msgs.add(uid)
+            new_days.add(ts_date(ts))
+            if prompt and not sub:
+                daily[ts_date(ts)]["cc_prompts"] += 1
+        if not sub:
+            # 稼働時間：間が GAP_MINUTES 以内のやりとりだけ足す（サブエージェントは並行なので数えない）
+            for (ua, ta, _), (ub, tb, _) in zip(msgs, msgs[1:]):
+                if tb - ta <= GAP_MINUTES * 60 and (ua, ub) not in seen_pairs:
+                    seen_pairs.add((ua, ub))
+                    daily[ts_date(ta)]["cc_minutes"] += (tb - ta) / 60
+            for day in new_days:
+                daily[day]["cc_sessions"] += 1
+        for key, u in ent["usage"].items():
+            if key not in usage or u[2] > usage[key][2]:
+                usage[key] = u
+
+    for ts, model, out, inp, rd, w5, w1, fast in usage.values():
         if not model or model.startswith("<"):  # <synthetic> など
             continue
-        day = days[local_date(t)]
-        cc = u.get("cache_creation") or {}
-        w5 = cc.get("ephemeral_5m_input_tokens")
-        w1 = cc.get("ephemeral_1h_input_tokens")
-        if w5 is None and w1 is None:
-            w5, w1 = u.get("cache_creation_input_tokens") or 0, 0
-        w5, w1 = w5 or 0, w1 or 0
-        inp = u.get("input_tokens") or 0
-        rd = u.get("cache_read_input_tokens") or 0
+        day = daily[ts_date(ts)]
         day["cc_input"] += inp
         day["cc_output"] += out
         day["cc_cache_write"] += w5 + w1
@@ -222,50 +292,12 @@ def summarize_cc_file(path, is_subagent, prices):
         if p is None:
             unpriced.add(model)
             continue
-        mult = prices.fast if u.get("speed") == "fast" else 1.0
+        mult = prices.fast if fast else 1.0
         day["cc_cost_usd"] += mult * (
             inp * p["input"] + out * p["output"] + w5 * p["cache_write_5m"]
             + w1 * p["cache_write_1h"] + rd * p["cache_read"]
         ) / 1_000_000
-
-    if not is_subagent and times:
-        # 稼働時間：間が GAP_MINUTES 以内のやりとりだけ足す（サブエージェントは並行なので数えない）
-        for day, minutes in active_minutes(times).items():
-            days[day]["cc_minutes"] += minutes
-        for day in {local_date(t) for t in times}:
-            days[day]["cc_sessions"] = 1
-
-    return {"days": {k: dict(v) for k, v in days.items()}, "unpriced": sorted(unpriced)}
-
-
-def collect_claude_code(cfg, prices):
-    base = expand(cfg["claude_code_dir"])
-    state_path = STATE / "claude_code.json"
-    state = load_json(state_path, {})
-    if state.get("version") != STATE_VERSION:
-        state = {"version": STATE_VERSION, "files": {}}
-    files = state["files"]
-    changed = 0
-    if base.exists():
-        for f in base.glob("**/*.jsonl"):
-            rel = f.relative_to(base).as_posix()
-            st = f.stat()
-            sig = f"{st.st_size}:{int(st.st_mtime)}"
-            if files.get(rel, {}).get("sig") == sig:
-                continue
-            files[rel] = {"sig": sig, **summarize_cc_file(f, "/subagents/" in rel, prices)}
-            changed += 1
-    # 消えたファイル（Claude Codeは古い記録を自動削除する）の集計は残しておく
-    save_json(state_path, state)
-
-    daily = defaultdict(lambda: defaultdict(float))
-    unpriced = set()
-    for ent in files.values():
-        unpriced.update(ent.get("unpriced", []))
-        for day, vals in ent["days"].items():
-            for k, v in vals.items():
-                daily[day][k] += v
-    log(f"Claude Code: {len(files)}ファイル（更新 {changed}）")
+    log(f"Claude Code: {len(files)}ファイル（更新 {changed}、二重になっていて数えなかった発言 {dup}）")
     return daily, sorted(unpriced)
 
 

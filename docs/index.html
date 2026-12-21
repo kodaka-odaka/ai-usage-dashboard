@@ -593,7 +593,7 @@ function renderSources() {
   const method = document.getElementById('method');
   const li = t => el('li', null, t);
   method.replaceChildren(
-    li(`作業時間：やりとり（自分のメッセージ・AIの返答・Claude CodeやCodexの作業）の間が${DATA.gap_minutes}分以内の時間を足した延べ時間。Claude Code・Codexを並走させた分はそれぞれ足します（1つのセッションの中のサブエージェントや、Codexの自動レビューは足しません）。`),
+    li(`作業時間：やりとり（自分のメッセージ・AIの返答・Claude CodeやCodexの作業）の間が${DATA.gap_minutes}分以内の時間を足した延べ時間。Claude Code・Codexを並走させた分はそれぞれ足します（1つのセッションの中のサブエージェントや、Codexの自動レビューは足しません）。Claude Codeで会話を引き継ぎ、同じ発言が2つの記録に入ったときは1回だけ数えます。`),
     li('claude.ai・ChatGPTは、エクスポートに入っている送信時刻から同じルールで数えます。1回聞いて終わりのやりとりは、返答を読んでいた時間が入らないので短めに出ます。'),
     li('Claude Code・Codexの記録はPCの中にしか残らないため、集計を入れたPCごとに数えて足しています。集計を入れていないPCで動かした分や、クラウドで動かした分は入りません。チャットのエクスポートは、2台で取り込んでも二重には数えません。'),
     li(`API換算：Claude Codeが使ったトークン数 × APIの料金（${DATA.prices_checked_at}時点、1ドル=${DATA.usd_jpy}円）。サブスクなので実際に請求される額ではありません。Codexのトークン数は記録していますが、料金表がないため含めていません。claude.ai・ChatGPTのチャットはトークン数が分からないため含めていません。`),

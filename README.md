@@ -2,7 +2,7 @@
 
 ChatGPT と Claude にどれだけ手伝ってもらっているかを、日別の数字で見るためのページ。
 
-- **Claude Code**：PCに残る記録（`~/.claude/projects`）から、10分ごとに自動で集計する。ページの「最新を読み込む」ボタンでGitHub上の最新の数字を読み直せる
+- **Claude Code**：PCに残る記録（`~/.claude/projects`）から、10分ごとに自動で集計する。会話を引き継いで同じ発言が2つの記録に入っても、1回だけ数える。ページの「最新を読み込む」ボタンでGitHub上の最新の数字を読み直せる
 - **Codex**：PCに残る記録（`~/.codex/sessions`）から、Claude Codeと同じく10分ごとに自動で集計する。サブエージェント・自動レビューの分は時間に足さない（トークン数だけ数える）。クラウドで動かしたタスクは入らない
 - **claude.ai / ChatGPT のチャット**：各サービスの「データをエクスポート」で届くzipを、ダウンロードフォルダに置いておくと次の更新で取り込む（月1回くらい）。claude.aiはファイルの一覧（manifest〜.json）で届くので、その中の `conversations-000.zip` だけをブラウザで保存する（リンクは24時間有効・1回で切れることがある。コマンドからはCloudflareに止められるのでブラウザで開く）
 - 集計した**数字だけ**を、PCごとに `docs/data/pcs/<PCのID>.json` に書く。全PCの分を足した `docs/data/usage.json` をGitHubにpushし、GitHub Pagesの `docs/index.html` がそれを表示する
