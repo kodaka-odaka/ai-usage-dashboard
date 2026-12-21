@@ -3,3 +3,4 @@ state/
 imports/
 __pycache__/
 *.tmp
+config.local.json

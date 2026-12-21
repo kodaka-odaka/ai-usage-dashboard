@@ -4,7 +4,8 @@ ChatGPT と Claude にどれだけ手伝ってもらっているかを、日別�
 
 - **Claude Code**：PCに残る記録（`~/.claude/projects`）から、10分ごとに自動で集計する。ページの「最新を読み込む」ボタンでGitHub上の最新の数字を読み直せる
 - **claude.ai / ChatGPT のチャット**：各サービスの「データをエクスポート」で届くzipを、ダウンロードフォルダに置いておくと次の更新で取り込む（月1回くらい）。claude.aiはファイルの一覧（manifest〜.json）で届くので、その中の `conversations-000.zip` だけをブラウザで保存する（リンクは24時間有効・1回で切れることがある。コマンドからはCloudflareに止められるのでブラウザで開く）
-- 集計した**数字だけ**を `docs/data/usage.json` に書き、GitHubにpushする。GitHub Pagesの `docs/index.html` がそれを表示する
+- 集計した**数字だけ**を、PCごとに `docs/data/pcs/<PCのID>.json` に書く。全PCの分を足した `docs/data/usage.json` をGitHubにpushし、GitHub Pagesの `docs/index.html` がそれを表示する
+- **複数のPC**：Claude Codeの記録はPCの中にしか残らないので、使っているPCそれぞれで集計を動かす（下の「別のPCを足す」）。push の前に他のPCの分を pull して足し直すので、同時に動いてもぶつからない。チャットのエクスポートは2台で取り込んでも二重に数えない（日ごとに大きい方を使う）
 
 ## 見られるもの
 
@@ -19,16 +20,18 @@ ChatGPT と Claude にどれだけ手伝ってもらっているかを、日別�
 
 | 上がる | 上がらない（PCの中だけ） |
 |---|---|
-| `docs/`（ページと日別の数字）、スクリプト、設定 | 会話の中身・タイトル・作業フォルダ名、エクスポートのzip、`state/`（集計の途中データ）、`imports/` |
+| `docs/`（ページと日別の数字、PCの表示名）、スクリプト、設定 | 会話の中身・タイトル・作業フォルダ名、エクスポートのzip、`state/`（集計の途中データ）、`imports/`、`config.local.json` |
 
 ## ファイル
 
 | ファイル | 役割 |
 |---|---|
-| `update.py` | 集計して `docs/data/usage.json` を書き、変化があれば commit と push |
-| `config.json` | プランと月額、為替（1ドル=何円）、zipを探すフォルダ |
+| `update.py` | このPCの分を集計して `docs/data/pcs/` に書き、全PCの分を足して `docs/data/usage.json` を作り、変化があれば commit・pull・push |
+| `config.json` | 全PC共通の設定：プランと月額、為替（1ドル=何円）、zipを探すフォルダ |
+| `config.local.json` | このPCだけの設定：PCのID・表示名（最初の実行で作られる）。`claude_code_dir` などを書けば、このPCだけ上書きできる |
+| `.gitattributes` | 2台が同時に `usage.json` を書いたとき、pull で止まらないようにする設定（直後に作り直す） |
 | `prices.json` | Claude APIの料金表（API換算に使う）。料金が変わったらここを直す |
-| `setup_task.ps1` | Windowsのタスクスケジューラに「10分ごとに update.py を実行」を登録する（`-Minutes 60` で間隔を変えられる） |
+| `setup_task.ps1` | PCの準備（表示名・コミットの名前）、1回目の集計、タスクスケジューラへの「10分ごとに update.py を実行」の登録（`-PcName 名前`、`-Minutes 60` で間隔を変えられる） |
 | `docs/index.html` | ダッシュボード本体 |
 | `state/update.log` | 実行ログ（うまく更新されないときはここを見る） |
 
@@ -38,13 +41,27 @@ ChatGPT と Claude にどれだけ手伝ってもらっているかを、日別�
 # 手動で更新
 python update.py
 
-# 自動更新の登録（1回だけ）／解除
-powershell -ExecutionPolicy Bypass -File setup_task.ps1
+# 自動更新の登録（PCごとに1回だけ）／解除
+powershell -ExecutionPolicy Bypass -File setup_task.ps1 -PcName "ThinkPad"
 Unregister-ScheduledTask -TaskName AIUsageDashboard -Confirm:$false
 ```
+
+## 別のPCを足す
+
+1. そのPCに Python と Git を入れる
+2. PowerShell で
+   ```powershell
+   git clone https://github.com/kodaka-odaka/ai-usage-dashboard.git $HOME\ai-usage-dashboard
+   powershell -ExecutionPolicy Bypass -File $HOME\ai-usage-dashboard\setup_task.ps1 -PcName "名前"
+   ```
+   名前はページに出るので、個人名などは避ける。初回だけGitHubへのサインインを聞かれる
+3. 10分以内に、ページの「データの取り込み状況」にそのPCの行が増える。そのPCに残っている記録（標準で30日分）までさかのぼって足される
+
+コードを直すときは1台で直してpushすれば、ほかのPCは次の集計のときにpullして新しい版で動く。コードを編集中（コミットしていない変更がある）のPCは、その間だけ同期を見送る。
 
 ## 補足
 
 - Claude Codeは初期設定で30日より古い記録を消すが、集計結果は `state/` に残るので、ダッシュボードの過去分は消えない
 - PCが寝ている間は更新されない。起きたあと最初の時刻に追いつく
-- ほかのPCで使ったClaude Code、クラウド版のClaude Codeは数えていない
+- 集計を入れていないPCで使ったClaude Code、クラウド版のClaude Codeは数えていない
+- 2台とも動いていると、GitHub Pagesの更新が1時間に10回を超えることがあり、そのときは表示の反映が少し遅れる

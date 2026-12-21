@@ -3,14 +3,18 @@
 
 - Claude Code のローカル記録（~/.claude/projects）を読む
 - ChatGPT / claude.ai のエクスポートzipを import_dirs から探して読む
-- 日別の「数字だけ」を docs/data/usage.json に書き出し、変化があれば git push する
+- 日別の「数字だけ」をこのPCの分として docs/data/pcs/<PCのID>.json に書き出す
+- 全PCの分を足して docs/data/usage.json（ページが読むファイル）を作り、変化があれば git push する
 
+複数のPCで動かすときは、PCごとに自分のファイルだけを書き、push の前に他のPCの分を pull して足し直す。
 会話の中身・タイトル・フォルダ名は state/（gitに上げない）にも docs/ にも保存しない。
 """
 import datetime as dt
+import hashlib
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import traceback
@@ -20,7 +24,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / "state"
-OUT = ROOT / "docs" / "data" / "usage.json"
+DATA_DIR = ROOT / "docs" / "data"
+OUT = DATA_DIR / "usage.json"
+PCS_DIR = DATA_DIR / "pcs"
+LOCAL_CFG = ROOT / "config.local.json"  # PCごとの設定（gitに上げない）
 LOG = STATE / "update.log"
 GAP_MINUTES = 5  # やりとりの間がこれより空いたら「休憩」とみなす
 STATE_VERSION = 1
@@ -30,7 +37,7 @@ CHAT_STATE_VERSION = 2  # 時間も数えるようにした版
 # ---------- 小物 ----------
 def load_json(path, default):
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return default
 
@@ -76,6 +83,35 @@ def local_date(t):
 def expand(p):
     p = Path(os.path.expanduser(p))
     return p if p.is_absolute() else ROOT / p
+
+
+def load_config(argv):
+    """config.json（全PC共通）に config.local.json（このPCだけ）を重ねる。
+
+    config.local.json には PCのID と表示名を入れる。IDは最初の実行で決めて以後変えない。
+    --pc-name 名前 で表示名を付け直せる（ページに出るので、個人名などは避ける）。
+    """
+    cfg = load_json(ROOT / "config.json", None)
+    local = load_json(LOCAL_CFG, {})
+    dirty = False
+    if not local.get("pc_id"):
+        seed = f"{socket.gethostname()}|{os.environ.get('USERNAME') or os.environ.get('USER') or ''}"
+        local["pc_id"] = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:8]
+        dirty = True
+    if "--pc-name" in argv:
+        i = argv.index("--pc-name")
+        if i + 1 < len(argv) and argv[i + 1].strip():
+            local["pc_name"] = argv[i + 1].strip()
+            dirty = True
+    if not local.get("pc_name"):
+        local["pc_name"] = "PC-" + local["pc_id"][:4]
+        dirty = True
+    if dirty:
+        save_json(LOCAL_CFG, local, indent=2)
+    for k, v in local.items():
+        if k not in ("pc_id", "pc_name"):
+            cfg[k] = v  # claude_code_dir や import_dirs をPCごとに変えたいとき
+    return cfg, {"pc_id": local["pc_id"], "pc_name": local["pc_name"]}
 
 
 # ---------- 料金 ----------
@@ -348,81 +384,184 @@ FIELDS = ["cc_prompts", "cc_sessions", "cc_minutes", "cc_responses", "cc_input",
           "cc_cache_write", "cc_cache_read", "cc_cost_usd",
           "claude_chat_msgs", "claude_chat_minutes", "chatgpt_msgs", "chatgpt_minutes"]
 MINUTE_FIELDS = {"cc_minutes", "claude_chat_minutes", "chatgpt_minutes"}
+CHAT_KINDS = ("claude_chat", "chatgpt")
 
 
-def build_output(cfg, cc_daily, unpriced, chat_daily, chat_info, prices_data):
-    merged = defaultdict(dict)
+def round_field(f, v):
+    return round(v, 4) if f == "cc_cost_usd" else round(v, 1) if f in MINUTE_FIELDS else int(round(v))
+
+
+def build_pc_file(me, cc_daily, unpriced, chat_daily, chat_info):
+    """このPCの分（0でない数字だけ、日付ごと）"""
+    daily = {}
     for src in (cc_daily, chat_daily):
         for day, vals in src.items():
-            merged[day].update(vals)
+            for f in FIELDS:
+                v = round_field(f, vals.get(f, 0))
+                if v:
+                    daily.setdefault(day, {})[f] = v
+    cc_dates = [d for d, v in cc_daily.items() if v.get("cc_responses")]
+    return {
+        "pc_id": me["pc_id"],
+        "pc_name": me["pc_name"],
+        "claude_code": {"from": min(cc_dates) if cc_dates else None, "until": max(cc_dates) if cc_dates else None,
+                        "unpriced_models": unpriced},
+        **{k: chat_info.get(k) for k in CHAT_KINDS},
+        "daily": dict(sorted(daily.items())),
+    }
+
+
+def merge_pcs(cfg, prices_data):
+    """docs/data/pcs/ にある全PCの分を足して、ページが読む形にする。
+
+    Claude Code はPCごとに別の記録なので足す。チャットのエクスポートはアカウント全体の写しなので、
+    2台で同じzipを取り込んでも二重にならないよう、日ごとに大きい方を使う。
+    """
+    pcs = []
+    for p in sorted(PCS_DIR.glob("*.json")):
+        try:
+            pcs.append(load_json(p, None))
+        except ValueError:
+            log(f"読めないPCファイルをスキップ: {p.name}")
+    pcs = [pc for pc in pcs if isinstance(pc, dict) and isinstance(pc.get("daily"), dict)]
+
+    merged = defaultdict(lambda: defaultdict(float))
+    for pc in pcs:
+        for day, vals in pc["daily"].items():
+            for f, v in vals.items():
+                if f not in FIELDS:
+                    continue
+                if f.startswith("cc_"):
+                    merged[day][f] += v
+                else:
+                    merged[day][f] = max(merged[day][f], v)
+
     today = dt.date.today()
     rows = []
     if merged:
         day = dt.date.fromisoformat(min(merged))
         while day <= today:
             vals = merged.get(day.isoformat(), {})
-            row = {"date": day.isoformat()}
-            for f in FIELDS:
-                v = vals.get(f, 0)
-                row[f] = round(v, 4) if f == "cc_cost_usd" else round(v, 1) if f in MINUTE_FIELDS else int(round(v))
-            rows.append(row)
+            rows.append({"date": day.isoformat(), **{f: round_field(f, vals.get(f, 0)) for f in FIELDS}})
             day += dt.timedelta(days=1)
-    cc_dates = [d for d, v in cc_daily.items() if v.get("cc_responses")]
+
+    def pick(values, fn):
+        values = [v for v in values if v]
+        return fn(values) if values else None
+
+    ccs = [pc.get("claude_code") or {} for pc in pcs]
+    sources = {"claude_code": {
+        "from": pick([c.get("from") for c in ccs], min),
+        "until": pick([c.get("until") for c in ccs], max),
+        "unpriced_models": sorted({m for c in ccs for m in c.get("unpriced_models") or []}),
+    }}
+    for kind in CHAT_KINDS:
+        infos = [pc.get(kind) or {} for pc in pcs]
+        until = pick([i.get("until") for i in infos], max)
+        sources[kind] = {"until": until, "imported_at": pick([i.get("imported_at") for i in infos], max)}
+
     return {
         "plans": cfg["plans"],
         "usd_jpy": cfg["usd_jpy"],
         "prices_checked_at": prices_data.get("checked_at"),
         "gap_minutes": GAP_MINUTES,
-        "sources": {
-            "claude_code": {"from": min(cc_dates) if cc_dates else None, "until": max(cc_dates) if cc_dates else None,
-                            "unpriced_models": unpriced},
-            "claude_chat": chat_info.get("claude_chat"),
-            "chatgpt": chat_info.get("chatgpt"),
-        },
+        "sources": sources,
+        "pcs": sorted(({"name": pc.get("pc_name") or "PC",
+                        "cc_from": (pc.get("claude_code") or {}).get("from"),
+                        "cc_until": (pc.get("claude_code") or {}).get("until"),
+                        "updated_at": pc.get("updated_at")} for pc in pcs),
+                      key=lambda x: x["name"]),
         "daily": rows,
     }
 
 
+def write_if_changed(path, obj):
+    """updated_at 以外が変わったときだけ書き直す（10分ごとの空コミットを避ける）。変わったら True"""
+    old = load_json(path, {}) if path.exists() else {}
+    old_body = {k: v for k, v in old.items() if k != "updated_at"}
+    if old_body == json.loads(json.dumps(obj)):
+        return False
+    obj = {**obj, "updated_at": dt.datetime.now().astimezone().isoformat(timespec="minutes")}
+    save_json(path, obj, indent=None)
+    return True
+
+
+def regenerate(cfg, prices_data):
+    out = merge_pcs(cfg, prices_data)
+    changed = write_if_changed(OUT, out)
+    if changed:
+        log(f"usage.json を更新（{len(out['daily'])}日分・PC {len(out['pcs'])}台）")
+    return changed
+
+
+# ---------- GitHub への反映 ----------
 def git(*args):
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", creationflags=flags)
 
 
-def publish():
+def other_changes():
+    """docs/data/ 以外で、コミットしていない変更（コードを編集中など）があるか"""
+    lines = git("status", "--porcelain", "--untracked-files=no").stdout.splitlines()
+    return [ln for ln in lines if ln[3:].strip('"') and not ln[3:].strip('"').startswith("docs/data/")]
+
+
+def commit_data():
+    git("add", "docs/data")
+    if git("diff", "--cached", "--quiet").returncode == 0:
+        return True
+    r = git("commit", "-q", "-m", f"data: {dt.datetime.now():%Y-%m-%d %H:%M}")
+    return r.returncode == 0
+
+
+def publish(cfg, prices_data):
+    """自分の分をコミット → 他のPCの分を pull → 足し直して push。
+
+    usage.json は全PCが書くので、pull でぶつかったら一旦どちらかを残し（.gitattributes の
+    merge=keepours）、すぐ pcs/ から作り直す。自分の pcs/<ID>.json は自分しか書かないのでぶつからない。
+    """
     if not (ROOT / ".git").exists() or not git("remote").stdout.strip():
         return "GitHub未接続のためpushなし"
-    git("add", "docs/data/usage.json")
-    if git("diff", "--cached", "--quiet").returncode == 0:
-        return "変化なし"
-    r = git("commit", "-m", f"data: {dt.datetime.now():%Y-%m-%d %H:%M}")
-    if r.returncode != 0:
-        return "commit失敗: " + (r.stderr or r.stdout).strip()[:300]
-    r = git("push")
-    return "push済み" if r.returncode == 0 else "push失敗: " + r.stderr.strip()[:300]
+    if other_changes():
+        return "コードに未コミットの変更があるため、同期は次回に見送り"
+    git("config", "merge.keepours.driver", "true")
+    if not commit_data():
+        return "commit失敗"
+    for _ in range(3):
+        r = git("pull", "--rebase", "-q")
+        if r.returncode != 0:
+            git("rebase", "--abort")
+            return "pull失敗: " + (r.stderr or r.stdout).strip()[:300]
+        regenerate(cfg, prices_data)
+        if not commit_data():
+            return "commit失敗"
+        if git("rev-list", "--count", "@{u}..HEAD").stdout.strip() in ("", "0"):
+            return "変化なし"
+        r = git("push", "-q")
+        if r.returncode == 0:
+            return "push済み"
+        # 同じタイミングで他のPCが push していた → もう一度 pull から
+    return "push失敗: " + r.stderr.strip()[:300]
 
 
 def main():
-    cfg = load_json(ROOT / "config.json", None)
+    cfg, me = load_config(sys.argv)
     prices_data = load_json(ROOT / "prices.json", None)
     prices = Prices(prices_data)
     cc_daily, unpriced = collect_claude_code(cfg, prices)
     chat_daily, chat_info = collect_exports(cfg)
-    out = build_output(cfg, cc_daily, unpriced, chat_daily, chat_info, prices_data)
 
-    # 数字が変わったときだけ更新時刻を付けて書き直す（毎時の空コミットを避ける）
-    old = load_json(OUT, {})
-    old_body = {k: v for k, v in old.items() if k != "updated_at"}
-    if old_body != json.loads(json.dumps(out)):
-        out["updated_at"] = dt.datetime.now().astimezone().isoformat(timespec="minutes")
-        save_json(OUT, out, indent=None)
-        log(f"usage.json を更新（{len(out['daily'])}日分）")
+    mine = PCS_DIR / f"{me['pc_id']}.json"
+    if write_if_changed(mine, build_pc_file(me, cc_daily, unpriced, chat_daily, chat_info)):
+        log(f"このPC（{me['pc_name']}）の分を更新")
     else:
-        log("usage.json は変化なし")
+        log(f"このPC（{me['pc_name']}）の分は変化なし")
+    regenerate(cfg, prices_data)
     if unpriced:
         log(f"料金表にないモデル（API換算に含めていない）: {', '.join(unpriced)}")
     if cfg.get("git_push", True) and "--no-push" not in sys.argv:
-        log(publish())
+        log(publish(cfg, prices_data))
 
 
 if __name__ == "__main__":

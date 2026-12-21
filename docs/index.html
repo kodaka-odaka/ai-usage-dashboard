@@ -169,6 +169,15 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
       </ol>
       <p>10分以内の自動更新で取り込まれます。zipには会話の全文が入っていますが、PCの中で数えるだけで、ここに載るのは日別の数字だけです。取り込んだあとのzipは消してかまいません。</p>
     </details>
+    <details>
+      <summary>別のPCで使ったClaude Codeも足す手順（PCごとに1回）</summary>
+      <ol class="steps">
+        <li>そのPCに Python と Git を入れる</li>
+        <li>PowerShell で <code>git clone https://github.com/kodaka-odaka/ai-usage-dashboard.git $HOME\ai-usage-dashboard</code></li>
+        <li><code>powershell -ExecutionPolicy Bypass -File $HOME\ai-usage-dashboard\setup_task.ps1 -PcName "名前"</code>（名前はこのページに出ます。初回だけGitHubへのサインインを聞かれます）</li>
+      </ol>
+      <p>10分以内に、そのPCの行が上の一覧に増えます。そのPCに残っている記録（Claude Codeは標準で30日分）までさかのぼって足されます。</p>
+    </details>
   </section>
 
   <footer>
@@ -556,9 +565,16 @@ function renderSources() {
   const item = (name, state) => el('li', null, el('span', 'name', name), el('span', 'state', state));
   const cc = s.claude_code;
   const chat = x => x && x.until ? `${md(x.until)}までのデータ（${x.imported_at ? new Date(x.imported_at).toLocaleDateString('ja-JP') + 'に取り込み' : ''}）` : '未取り込み。下の手順でエクスポートしてください';
+  const range = (from, until) => from ? `${md(from)}〜${md(until)}の記録` : '記録なし';
+  const stamp = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const unpriced = cc.unpriced_models && cc.unpriced_models.length ? `。料金表にないモデル（API換算に含めていない）：${cc.unpriced_models.join(', ')}` : '';
+  // Claude Code は集計を入れたPCごとに1行（古いデータで pcs がないときは1行にまとめる）
+  const pcs = DATA.pcs && DATA.pcs.length ? DATA.pcs : [{ name: '', cc_from: cc.from, cc_until: cc.until }];
+  const ccItems = pcs.map((p, i) => item(p.name ? `Claude Code（${p.name}）` : 'Claude Code',
+    `自動（10分ごと）。${range(p.cc_from, p.cc_until)}` + (p.updated_at ? `。最後に数字が変わったのは${stamp(p.updated_at)}` : '') +
+    (i === pcs.length - 1 ? unpriced : '')));
   ul.replaceChildren(
-    item('Claude Code', `自動（10分ごと）。${cc.from ? md(cc.from) + '〜' + md(cc.until) + 'の記録' : '記録なし'}` +
-      (cc.unpriced_models && cc.unpriced_models.length ? `。料金表にないモデル（API換算に含めていない）：${cc.unpriced_models.join(', ')}` : '')),
+    ...ccItems,
     item('claude.ai', chat(s.claude_chat)),
     item('ChatGPT', chat(s.chatgpt)),
   );
@@ -567,6 +583,7 @@ function renderSources() {
   method.replaceChildren(
     li(`作業時間：やりとり（自分のメッセージ・AIの返答・Claude Codeの作業）の間が${DATA.gap_minutes}分以内の時間を足した延べ時間。Claude Codeを並走させた分はそれぞれ足します（1つのセッションの中のサブエージェントは足しません）。`),
     li('claude.ai・ChatGPTは、エクスポートに入っている送信時刻から同じルールで数えます。1回聞いて終わりのやりとりは、返答を読んでいた時間が入らないので短めに出ます。'),
+    li('Claude Codeの記録はPCの中にしか残らないため、集計を入れたPCごとに数えて足しています。集計を入れていないPCで動かした分は入りません。チャットのエクスポートは、2台で取り込んでも二重には数えません。'),
     li(`API換算：Claude Codeが使ったトークン数 × APIの料金（${DATA.prices_checked_at}時点、1ドル=${DATA.usd_jpy}円）。サブスクなので実際に請求される額ではありません。claude.ai・ChatGPTのチャットはトークン数が分からないため含めていません。`),
     li('「使用上限の何％か」は各サービスの設定画面でしか見られないため載せていません。'),
     li('載せているのは日別の数字だけです。会話の中身・タイトル・作業フォルダ名は載せていません。'),

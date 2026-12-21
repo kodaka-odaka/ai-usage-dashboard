@@ -1,0 +1,2 @@
+# usage.json は全PCが書くので、pull でぶつかったら一旦残して update.py が作り直す
+docs/data/usage.json merge=keepours
