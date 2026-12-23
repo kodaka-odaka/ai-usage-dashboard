@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>AIライン稼働時間</title>
+<title>AI使用モニタリング</title>
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -72,9 +72,7 @@ header h1 { font-size: 22px; margin: 0; font-weight: 900; letter-spacing: 0.04em
 .lead { font-size: 17px; line-height: 1.9; margin: 8px 0 20px; }
 .lead strong { font-weight: 700; }
 .lead .aside { display: block; font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
-.manifesto { margin: 4px 0 20px; padding: 2px 0 2px 16px; border-left: 3px solid var(--text-primary); }
-.manifesto strong { display: block; font-size: 28px; font-weight: 900; letter-spacing: 0.04em; line-height: 1.35; }
-.manifesto span { display: block; font-size: 15px; font-weight: 700; margin-top: 6px; line-height: 1.8; }
+.manifesto { margin: 4px 0 20px; padding: 2px 0 2px 16px; border-left: 3px solid var(--text-primary); font-size: 16px; font-weight: 700; line-height: 1.8; }
 .card {
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
   padding: 18px 18px 12px; margin-bottom: 16px;
@@ -132,7 +130,7 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
 <div class="viz-root">
 <main class="wrap">
   <header>
-    <h1>AIライン稼働時間</h1>
+    <h1>AI使用モニタリング</h1>
     <p class="sub"><span id="updated">読み込み中…</span><button type="button" id="reload" class="reload">最新を読み込む</button><span id="reload-status"></span></p>
   </header>
 
@@ -145,13 +143,10 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
 
   <p class="lead" id="lead"></p>
 
-  <p class="manifesto">
-    <strong>稼働率は裏切らない。</strong>
-    <span>止めるな。回せ。AIを止めるのは、工場のラインを止めるのと同じだ。</span>
-  </p>
+  <p class="manifesto">止めるな。回せ。AIを止めるのは、工場のラインを止めるのと同じだ。</p>
 
   <section class="card">
-    <h2>ライン稼働実績<small>AIと作業していた延べ時間</small></h2>
+    <h2>AI稼働時間<small>AIと作業していた延べ時間</small></h2>
     <p class="note" id="note-hours"></p>
     <div class="legend" id="legend-hours"></div>
     <div class="chart" id="chart-hours"></div>
