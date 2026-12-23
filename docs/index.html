@@ -55,7 +55,7 @@ body { margin: 0; }
   padding: 24px 16px 48px;
 }
 .wrap { max-width: 960px; margin: 0 auto; }
-header h1 { font-size: 20px; margin: 0; font-weight: 700; }
+header h1 { font-size: 22px; margin: 0; font-weight: 900; letter-spacing: 0.04em; }
 .sub { color: var(--text-secondary); font-size: 13px; margin: 2px 0 0; }
 .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .reload {
@@ -79,7 +79,11 @@ header h1 { font-size: 20px; margin: 0; font-weight: 700; }
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
   padding: 18px 18px 12px; margin-bottom: 16px;
 }
-.card h2 { font-size: 16px; margin: 0; font-weight: 700; }
+.card h2 { position: relative; margin: 0; padding-left: 12px; font-size: 18px; font-weight: 900; letter-spacing: 0.04em; line-height: 1.5; }
+.card h2::before { content: ""; position: absolute; left: 0; top: 0.3em; bottom: 0.3em; width: 4px; background: var(--text-primary); }
+.card h2, .manifesto { word-break: auto-phrase; }
+.card h2 .nb { display: inline-block; }
+.card h2 small { margin-left: 10px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--text-secondary); white-space: nowrap; }
 .note { color: var(--text-secondary); font-size: 13px; margin: 2px 0 8px; }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin: 4px 0 4px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -143,18 +147,18 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
 
   <p class="manifesto">
     <strong>稼働率は裏切らない。</strong>
-    <span>止めるな。回せ。AIが止まっている時間は、全部ムダだ。</span>
+    <span>止めるな。回せ。AIを止めるのは、工場のラインを止めるのと同じだ。</span>
   </p>
 
   <section class="card">
-    <h2>AIと作業していた時間（延べ）</h2>
+    <h2>ライン稼働実績<small>AIと作業していた延べ時間</small></h2>
     <p class="note" id="note-hours"></p>
     <div class="legend" id="legend-hours"></div>
     <div class="chart" id="chart-hours"></div>
   </section>
 
   <section class="card">
-    <h2>Claude CodeをAPIで使っていたらいくらか（月別）</h2>
+    <h2><span class="nb">Claude CodeをAPIで</span><span class="nb">使っていたら</span><span class="nb">いくらか（月別）</span></h2>
     <p class="note" id="note-cost"></p>
     <div class="chart" id="chart-cost"></div>
   </section>
