@@ -1,0 +1,150 @@
+{
+ "fd6afacb": {
+  "add": {
+   "2026-12-24": {
+    "cc_cache_read": 19853058,
+    "cc_cache_write": 835868,
+    "cc_cost_usd": 25.9087,
+    "cc_input": 158,
+    "cc_minutes": 50.5,
+    "cc_output": 304905,
+    "cc_prompts": 2,
+    "cc_responses": 73
+   }
+  },
+  "at_least": {
+   "2026-12-12": {
+    "cc_cache_read": 9156982,
+    "cc_cache_write": 481755,
+    "cc_cost_usd": 6.713,
+    "cc_input": 150,
+    "cc_minutes": 25.7,
+    "cc_output": 61643,
+    "cc_prompts": 8,
+    "cc_responses": 68,
+    "cc_sessions": 1
+   },
+   "2026-12-13": {
+    "cc_cache_read": 4448214,
+    "cc_cache_write": 363834,
+    "cc_cost_usd": 4.0669,
+    "cc_input": 56,
+    "cc_minutes": 5.6,
+    "cc_output": 13319,
+    "cc_prompts": 7,
+    "cc_responses": 22,
+    "cc_sessions": 1
+   },
+   "2026-12-14": {
+    "cc_cache_read": 8757629,
+    "cc_cache_write": 259929,
+    "cc_cost_usd": 4.4141,
+    "cc_input": 70,
+    "cc_minutes": 9.2,
+    "cc_output": 29143,
+    "cc_prompts": 3,
+    "cc_responses": 33,
+    "cc_sessions": 1
+   },
+   "2026-12-15": {
+    "cc_cache_read": 45105382,
+    "cc_cache_write": 1372572,
+    "cc_cost_usd": 23.6381,
+    "cc_input": 522,
+    "cc_minutes": 102.8,
+    "cc_output": 292271,
+    "cc_prompts": 29,
+    "cc_responses": 228,
+    "cc_sessions": 1
+   },
+   "2026-12-16": {
+    "cc_cache_read": 40553792,
+    "cc_cache_write": 1587342,
+    "cc_cost_usd": 24.1006,
+    "cc_input": 384,
+    "cc_minutes": 90.5,
+    "cc_output": 164477,
+    "cc_prompts": 26,
+    "cc_responses": 170,
+    "cc_sessions": 1
+   },
+   "2026-12-17": {
+    "cc_cache_read": 54759617,
+    "cc_cache_write": 1554314,
+    "cc_cost_usd": 26.6199,
+    "cc_input": 552,
+    "cc_minutes": 64.6,
+    "cc_output": 190786,
+    "cc_prompts": 22,
+    "cc_responses": 251,
+    "cc_sessions": 1
+   },
+   "2026-12-18": {
+    "cc_cache_read": 68566690,
+    "cc_cache_write": 1569646,
+    "cc_cost_usd": 32.5089,
+    "cc_input": 750,
+    "cc_minutes": 120.6,
+    "cc_output": 311771,
+    "cc_prompts": 43,
+    "cc_responses": 330,
+    "cc_sessions": 1
+   },
+   "2026-12-19": {
+    "cc_cache_read": 18966890,
+    "cc_cache_write": 528783,
+    "cc_cost_usd": 9.8432,
+    "cc_input": 158,
+    "cc_minutes": 22.4,
+    "cc_output": 90946,
+    "cc_prompts": 2,
+    "cc_responses": 77,
+    "cc_sessions": 1
+   },
+   "2026-12-20": {
+    "cc_cache_read": 13256076,
+    "cc_cache_write": 509165,
+    "cc_cost_usd": 8.2978,
+    "cc_input": 168,
+    "cc_minutes": 23.8,
+    "cc_output": 78630,
+    "cc_prompts": 5,
+    "cc_responses": 77,
+    "cc_sessions": 1
+   },
+   "2026-12-21": {
+    "cc_cache_read": 97748885,
+    "cc_cache_write": 2266095,
+    "cc_cost_usd": 48.2349,
+    "cc_input": 1066,
+    "cc_minutes": 177.2,
+    "cc_output": 527606,
+    "cc_prompts": 35,
+    "cc_responses": 453,
+    "cc_sessions": 3
+   },
+   "2026-12-22": {
+    "cc_cache_read": 306093209,
+    "cc_cache_write": 10453711,
+    "cc_cost_usd": 233.0833,
+    "cc_input": 2736,
+    "cc_minutes": 343.6,
+    "cc_output": 1473071,
+    "cc_prompts": 88,
+    "cc_responses": 1129,
+    "cc_sessions": 9
+   },
+   "2026-12-23": {
+    "cc_cache_read": 141747927,
+    "cc_cache_write": 9368170,
+    "cc_cost_usd": 196.2815,
+    "cc_input": 1724,
+    "cc_minutes": 414.1,
+    "cc_output": 2184279,
+    "cc_prompts": 62,
+    "cc_responses": 783,
+    "cc_sessions": 16
+   }
+  }
+ }
+}

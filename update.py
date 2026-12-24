@@ -29,6 +29,7 @@ DATA_DIR = ROOT / "docs" / "data"
 OUT = DATA_DIR / "usage.json"
 PCS_DIR = DATA_DIR / "pcs"
 LOCAL_CFG = ROOT / "config.local.json"  # PCごとの設定（gitに上げない）
+RESTORE = ROOT / "restore.json"  # 集計から消えてしまった分を、公開データの履歴から戻すための数字
 LOG = STATE / "update.log"
 GAP_MINUTES = 5  # やりとりの間がこれより空いたら「休憩」とみなす
 STATE_VERSION = 2  # 発言ごとに持ち、引き継ぎでコピーされた発言を二重に数えない版
@@ -219,13 +220,29 @@ def read_cc_file(path):
     return {"msgs": msgs, "usage": usage}
 
 
+def keep_counted(old, new):
+    """記録が前に読んだときより短くなっていたら、なくなった発言を前の分から補う（一度数えた分を減らさない）。
+
+    同じ会話の記録ファイルが短く書き直されることがあり、読み直した結果で置きかえると過去の日の時間が消える。
+    同じ時刻の発言が残っていれば、番号だけが変わったとみなして補わない（二重に数えないため）。
+    """
+    uids = {m[0] for m in new["msgs"]}
+    times = {m[1] for m in new["msgs"]}
+    lost = [m for m in old["msgs"] if m[0] not in uids and m[1] not in times]
+    usage = dict(old["usage"])
+    for key, u in new["usage"].items():
+        if key not in usage or u[2] >= usage[key][2]:
+            usage[key] = u
+    return {"msgs": sorted(lost + new["msgs"], key=lambda m: m[1]), "usage": usage}, len(lost)
+
+
 def collect_claude_code(cfg, prices):
     base = expand(cfg["claude_code_dir"])
     state_path = STATE / "claude_code.json"
     state = load_json(state_path, {})
     # 版1はファイルごとの日別合計だけを持っていた。残っているファイルは読み直し、消えたファイルの分は合計のまま使う
     files = state.get("files", {}) if state.get("version") in (1, STATE_VERSION) else {}
-    changed = 0
+    changed = shrunk = 0
     if base.exists():
         for f in base.glob("**/*.jsonl"):
             rel = f.relative_to(base).as_posix()
@@ -234,7 +251,12 @@ def collect_claude_code(cfg, prices):
             ent = files.get(rel)
             if ent and ent.get("sig") == sig and "msgs" in ent:
                 continue
-            files[rel] = {"sig": sig, **read_cc_file(f)}
+            new = read_cc_file(f)
+            if ent and "msgs" in ent:
+                new, lost = keep_counted(ent, new)
+                if lost:
+                    shrunk += 1
+            files[rel] = {"sig": sig, **new}
             changed += 1
     # 消えたファイル（Claude Codeは古い記録を自動削除する）の分も残しておく
     save_json(state_path, {"version": STATE_VERSION, "files": files})
@@ -298,6 +320,8 @@ def collect_claude_code(cfg, prices):
             + w1 * p["cache_write_1h"] + rd * p["cache_read"]
         ) / 1_000_000
     log(f"Claude Code: {len(files)}ファイル（更新 {changed}、二重になっていて数えなかった発言 {dup}）")
+    if shrunk:
+        log(f"Claude Code: 記録が前より短くなっていたファイル {shrunk}（前に数えた分は残した）")
     return daily, sorted(unpriced)
 
 
@@ -397,7 +421,13 @@ def collect_codex(cfg):
             sig = f"{st.st_size}:{int(st.st_mtime)}"
             if files.get(f.name, {}).get("sig") == sig:
                 continue
-            files[f.name] = {"sig": sig, **summarize_codex_file(f)}
+            new = summarize_codex_file(f)
+            # 記録は後ろに足されていくものなので、前より小さい日は記録が短くなったとみなし、前の数字を残す
+            for day, vals in files.get(f.name, {}).get("days", {}).items():
+                cur = new["days"].setdefault(day, {})
+                for k, v in vals.items():
+                    cur[k] = max(cur.get(k, 0), v)
+            files[f.name] = {"sig": sig, **new}
             changed += 1
     save_json(state_path, state)  # 消えたファイルの集計も残しておく
 
@@ -560,6 +590,25 @@ def build_pc_file(me, cc_daily, unpriced, codex_daily, chat_daily, chat_info):
     }
 
 
+def restored_daily(pc):
+    """PC1台分の日別の数字に、restore.json の分を戻したもの。
+
+    at_least: 1日が終わったあとの数字が分かっている日。これより小さければこの数字にする
+    add:      その日の途中で消えた分。そのまま足す
+    """
+    fix = load_json(RESTORE, {}).get(pc.get("pc_id")) or {}
+    daily = {day: dict(vals) for day, vals in pc["daily"].items()}
+    for day, vals in fix.get("at_least", {}).items():
+        cur = daily.setdefault(day, {})
+        for f, v in vals.items():
+            cur[f] = max(cur.get(f, 0), v)
+    for day, vals in fix.get("add", {}).items():
+        cur = daily.setdefault(day, {})
+        for f, v in vals.items():
+            cur[f] = cur.get(f, 0) + v
+    return daily
+
+
 def merge_pcs(cfg, prices_data):
     """docs/data/pcs/ にある全PCの分を足して、ページが読む形にする。
 
@@ -576,7 +625,7 @@ def merge_pcs(cfg, prices_data):
 
     merged = defaultdict(lambda: defaultdict(float))
     for pc in pcs:
-        for day, vals in pc["daily"].items():
+        for day, vals in restored_daily(pc).items():
             for f, v in vals.items():
                 if f not in FIELDS:
                     continue
