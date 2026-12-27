@@ -24,6 +24,12 @@
   --s-web: #257de0;
   --s-gpt: #00b894;
   --s-codex: #6a4ce2;
+  --surface-2: #f3f3f4;
+  --hair: #ececec;
+  --dot: #d4d4d8;
+  --dot-faint: #ebebed;
+  --ok: #148a4c;
+  --tile: #191919;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
@@ -41,6 +47,12 @@
     --s-web: #338ced;
     --s-gpt: #00a888;
     --s-codex: #9887ef;
+    --surface-2: #262626;
+    --hair: #2b2b2b;
+    --dot: #4d4d4d;
+    --dot-faint: #2a2a2a;
+    --ok: #3fbf74;
+    --tile: #333333;
   }
 }
 * { box-sizing: border-box; }
@@ -55,35 +67,64 @@ body { margin: 0; }
   padding: 24px 16px 48px;
 }
 .wrap { max-width: 960px; margin: 0 auto; }
-header h1 { font-size: 22px; margin: 0; font-weight: 900; letter-spacing: 0.04em; }
-.sub { color: var(--text-secondary); font-size: 13px; margin: 2px 0 0; }
-.sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.reload {
-  font: inherit; font-size: 12px; padding: 2px 10px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
-}
+/* 上の帯：更新の状態と読み込みボタン（参考の上の帯の位置） */
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+  padding-bottom: 12px; margin-bottom: 22px; border-bottom: 1px solid var(--hair); font-size: 12.5px; color: var(--text-secondary); }
+.status { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--axis); flex: none; }
+.status.live .dot { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
+.status .state { color: var(--text-primary); font-weight: 600; }
+.status { min-width: 0; }
+.reload-wrap { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+@media (max-width: 520px) { .reload .lbl { display: none; } .reload { padding: 6px; } }
+.reload { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12.5px; padding: 4px 10px 4px 8px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+.reload svg { width: 14px; height: 14px; }
 .reload:disabled { color: var(--text-secondary); cursor: default; }
-.filters { display: flex; gap: 6px; margin: 20px 0 12px; flex-wrap: wrap; }
-.filters button {
-  font: inherit; font-size: 13px; padding: 4px 14px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
-}
-.filters button[aria-pressed="true"] { color: var(--text-primary); border-color: var(--text-primary); font-weight: 600; }
-.lead { font-size: 17px; line-height: 1.9; margin: 8px 0 20px; }
-.lead strong { font-weight: 700; white-space: nowrap; }
-.lead .aside { display: block; font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
+/* タイトル：詰めた字で、説明は灰色の1行 */
+.titlebar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 16px; }
+header h1 { font-size: 24px; margin: 0; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; font-feature-settings: "palt"; }
+.subtitle { margin: 4px 0 0; font-size: 14px; color: var(--text-secondary); }
+/* 期間：選んだものだけ薄い灰色の地（参考のタブ） */
+.filters { display: flex; gap: 2px; flex-wrap: wrap; }
+.filters button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 8px; cursor: pointer;
+  border: 0; background: transparent; color: var(--text-secondary); }
+.filters button[aria-pressed="true"] { background: var(--surface-2); color: var(--text-primary); font-weight: 600; }
+/* 上の2枚：大きな数字1つ＋右上の小さな札＋点の推移（参考の Balance overview） */
+.kpis { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 16px; }
+@media (min-width: 720px) { .kpis { grid-template-columns: 1.2fr 1fr; } }
+.kpi { background: var(--surface-1); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px 14px; display: flex; flex-direction: column; min-width: 0; }
+.kpi-head { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-secondary); }
+.kpi-head .ico { width: 18px; height: 18px; flex: none; }
+.kpi-head .badge { margin-left: auto; }
+.badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1.6; padding: 1px 8px; border-radius: 6px;
+  background: var(--surface-2); color: var(--text-primary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.badge.ok { background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok); }
+.kpi-num { margin-top: 10px; font-size: 44px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpi-num .u { font-size: 20px; font-weight: 600; letter-spacing: 0; margin-left: 4px; }
+.kpi-label { margin-top: 4px; font-size: 14px; color: var(--text-secondary); }
+.kpi-viz { margin-top: 16px; }
+.kpi-viz svg { display: block; overflow: visible; }
+.kpi-cap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; font-size: 11.5px; color: var(--text-secondary); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.kpi-cap b { color: var(--text-primary); font-weight: 600; }
+.kpi-cap i.key { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-primary); margin-right: 5px; vertical-align: 1px; }
+.kpi-foot { margin-top: auto; }
+.kpi-foot p { display: flex; align-items: flex-start; gap: 6px; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--hair); font-size: 12px; color: var(--text-secondary); line-height: 1.6; }
+.kpi-foot svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+@media (max-width: 420px) { .kpi-num { font-size: 40px; } }
+/* カード：細い線と大きめの角丸。見出しは線画のアイコン＋詰めた字 */
 .card {
-  background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
-  padding: 18px 18px 12px; margin-bottom: 16px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 16px;
+  padding: 16px 20px 12px; margin-bottom: 16px;
 }
-.card h2 { position: relative; margin: 0; padding-left: 12px; font-size: 18px; font-weight: 900; letter-spacing: 0.04em; line-height: 1.5; }
-.card h2::before { content: ""; position: absolute; left: 0; top: 0.3em; bottom: 0.3em; width: 4px; background: var(--text-primary); }
-.card h2 { word-break: auto-phrase; }
-.card h2 .nb { display: inline-block; }
-.card h2 small { margin-left: 10px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--text-secondary); white-space: nowrap; }
+.card-head { display: flex; align-items: center; gap: 8px; }
+.card-head .ico { width: 18px; height: 18px; flex: none; color: var(--text-secondary); }
+.card h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.005em; line-height: 1.5; font-feature-settings: "palt"; word-break: auto-phrase; }
+.card h2 small { margin-left: 8px; font-size: 12.5px; font-weight: 400; letter-spacing: 0; color: var(--text-secondary); white-space: nowrap; }
 .note { color: var(--text-secondary); font-size: 13px; margin: 2px 0 8px; }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin: 4px 0 4px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend b { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
 .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .legend i.offday { width: 14px; border-radius: 0; background: var(--offday); box-shadow: inset 0 0 0 1px var(--grid); }
 .chart { position: relative; width: 100%; touch-action: pan-y; }
@@ -114,11 +155,15 @@ th:first-child, td:first-child { text-align: left; }
 td { font-variant-numeric: tabular-nums; }
 details { margin: 8px 0; font-size: 13px; }
 summary { cursor: pointer; color: var(--text-secondary); }
-.sources { margin: 8px 0; padding-left: 0; list-style: none; font-size: 14px; }
-.sources li { padding: 8px 0; border-bottom: 1px solid var(--grid); }
+.sources { margin: 6px 0; padding-left: 0; list-style: none; font-size: 14px; }
+.sources li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--hair); }
 .sources li:last-child { border-bottom: none; }
-.sources .name { font-weight: 600; margin-right: 8px; }
-.sources .state { color: var(--text-secondary); }
+.sources .tile { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: none; color: #fff; }
+.sources .tile svg { width: 16px; height: 16px; }
+.sources .txt { flex: 1; min-width: 0; }
+.sources .name { display: block; font-weight: 600; }
+.sources .state { display: block; font-size: 12.5px; color: var(--text-secondary); line-height: 1.6; }
+.sources .badge { flex: none; }
 ol.steps { padding-left: 1.4em; margin: 6px 0; }
 footer { color: var(--text-secondary); font-size: 12px; margin-top: 24px; }
 footer ul { padding-left: 1.2em; margin: 4px 0; }
@@ -128,41 +173,64 @@ footer ul { padding-left: 1.2em; margin: 4px 0; }
 <body>
 <div class="viz-root">
 <main class="wrap">
-  <header>
-    <h1>AI使用モニタリング</h1>
-    <p class="sub"><span id="updated">読み込み中…</span><button type="button" id="reload" class="reload">最新を読み込む</button><span id="reload-status"></span></p>
-  </header>
-
-  <div class="filters" role="group" aria-label="期間">
-    <button type="button" data-range="30">30日</button>
-    <button type="button" data-range="90">90日</button>
-    <button type="button" data-range="365">1年</button>
-    <button type="button" data-range="all">全期間</button>
+  <div class="topbar">
+    <span class="status" id="status"><span class="dot"></span><span class="state" id="status-state">—</span><span id="updated">読み込み中…</span></span>
+    <span class="reload-wrap"><span id="reload-status"></span><button type="button" id="reload" class="reload" aria-label="最新を読み込む"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.5"/><path d="M20 4v4.5h-4.5"/></svg><span class="lbl">最新を読み込む</span></button></span>
   </div>
 
-  <p class="lead" id="lead"></p>
+  <header class="titlebar">
+    <div>
+      <h1>AI使用モニタリング</h1>
+      <p class="subtitle" id="subtitle"></p>
+    </div>
+    <div class="filters" role="group" aria-label="期間">
+      <button type="button" data-range="30">30日</button>
+      <button type="button" data-range="90">90日</button>
+      <button type="button" data-range="365">1年</button>
+      <button type="button" data-range="all">全期間</button>
+    </div>
+  </header>
+
+  <div class="kpis">
+    <section class="kpi" aria-label="AI稼働時間の合計">
+      <div class="kpi-head"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="var(--tile)"/><rect x="5" y="10" width="3.6" height="9" rx="1.2" fill="#f47230"/><rect x="10.2" y="5" width="3.6" height="14" rx="1.2" fill="#338ced"/><rect x="15.4" y="12.5" width="3.6" height="6.5" rx="1.2" fill="#00b894"/></svg><span>AI稼働時間</span><span class="badge" id="kpi-hours-badge"></span></div>
+      <div class="kpi-num" id="kpi-hours-num">—</div>
+      <div class="kpi-label" id="kpi-hours-label"></div>
+      <div class="kpi-viz" id="kpi-hours-viz" aria-hidden="true"></div>
+      <div class="kpi-cap" id="kpi-hours-cap"></div>
+      <div class="kpi-foot" id="kpi-hours-foot"></div>
+    </section>
+    <section class="kpi" aria-label="Claude CodeのAPI換算">
+      <div class="kpi-head"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="var(--s-cc)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.6 7.5 12 12l3.4-4.5M12 12v5.5M9 12.6h6M9 15.2h6"/></svg><span>API換算</span><span class="badge" id="kpi-cost-badge"></span></div>
+      <div class="kpi-num" id="kpi-cost-num">—</div>
+      <div class="kpi-label" id="kpi-cost-label"></div>
+      <div class="kpi-viz" id="kpi-cost-viz" aria-hidden="true"></div>
+      <div class="kpi-cap" id="kpi-cost-cap"></div>
+      <div class="kpi-foot" id="kpi-cost-foot"></div>
+    </section>
+  </div>
 
   <section class="card">
-    <h2>AI稼働時間<small>AIと作業していた延べ時間</small></h2>
+    <div class="card-head"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><h2>AI稼働時間<small id="hours-sub">日ごとの内訳（延べ時間）</small></h2></div>
     <p class="note" id="note-hours"></p>
     <div class="legend" id="legend-hours"></div>
     <div class="chart" id="chart-hours"></div>
   </section>
 
   <section class="card">
-    <h2><span class="nb">Claude CodeをAPIで</span><span class="nb">使っていたら</span><span class="nb">いくらか（月別）</span></h2>
+    <div class="card-head"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.6 7.5 12 12l3.4-4.5M12 12v5.5M9 12.6h6M9 15.2h6"/></svg><h2>API換算<small>Claude CodeをAPIで使っていたら（月別）</small></h2></div>
     <p class="note" id="note-cost"></p>
     <div class="chart" id="chart-cost"></div>
   </section>
 
   <section class="card">
-    <h2>月別のまとめ</h2>
+    <div class="card-head"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M3 14.8h18M9.5 9.5V20"/></svg><h2>月別のまとめ</h2></div>
     <div class="table-wrap"><table id="table-month"></table></div>
     <details><summary>日別の表</summary><div class="table-wrap"><table id="table-day"></table></div></details>
   </section>
 
   <section class="card">
-    <h2>データの取り込み状況</h2>
+    <div class="card-head"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v10m-4-4 4 4 4-4"/><path d="M4 14.5v3.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3.5"/></svg><h2>データの取り込み状況</h2></div>
     <ul class="sources" id="sources"></ul>
     <details>
       <summary>ChatGPT・claude.ai のチャットを取り込む手順（月1回くらい）</summary>
@@ -227,6 +295,20 @@ function el(tag, cls, ...kids) {
   for (const k of kids) if (k != null) e.append(k);
   return e;
 }
+// 線画のアイコン（24×24）
+const ICONS = {
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8h.01"/>',
+  term: '<path d="m6.5 8 4 4-4 4M12.5 16.5h5"/>',
+  chat: '<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-8l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z"/>',
+};
+function icon(name) {
+  const s = document.createElementNS(NS, 'svg');
+  const attrs = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' };
+  for (const k in attrs) s.setAttribute(k, attrs[k]);
+  s.innerHTML = ICONS[name];
+  return s;
+}
+const stampOf = d => `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const md = s => { const d = toDate(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
@@ -427,32 +509,44 @@ function columnChart(host, opt) {
   if (refLine) {
     const ry = y(refLine.value);
     svgEl('line', { x1: m.l, x2: W - m.r, y1: ry, y2: ry, stroke: 'var(--text-secondary)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+  }
+  // 棒の上の数字（先に置いて、その場所を月額のラベルの置き場所から外す）
+  const capIdx = capMode === 'all' && n <= 12 ? items.map((_, i) => i).filter(i => totals[i] > 0)
+    : totals.some(v => v > 0) ? [totals.indexOf(Math.max(...totals))] : [];
+  const capBoxes = capIdx.map(i => {
+    const t = svgEl('text', { x: m.l + slot * (i + 0.5), y: y(totals[i]) - 6, 'text-anchor': 'middle', class: 'cap' }, svg);
+    t.textContent = valueFmt(totals[i]);
+    const bb = t.getBBox();
+    return { x1: bb.x, x2: bb.x + bb.width, y1: bb.y, y2: bb.y + bb.height };
+  });
+  if (refLine) {
+    const ry = y(refLine.value);
     const label = svgEl('text', { class: 'ref' }, svg);
     label.textContent = refLine.label;
     const lw = label.getBBox().width;
-    // 棒と重ならない位置に置く：線の上で、線をまたぐ棒どうしのすき間のうち、いちばん右で入る所
+    // 棒・棒の上の数字と重ならない位置に置く：線の上で、すき間のうち、いちばん右で入る所
     const ly = ry - 17;
-    const edges = [m.l];
+    const blocks = [];
     items.forEach((_, i) => {
       if (totals[i] > 0 && y(totals[i]) < ly + 14) {
         const bx = m.l + slot * (i + 0.5) - bw / 2;
-        edges.push(bx, bx + bw);
+        blocks.push([bx, bx + bw]);
       }
     });
-    edges.push(W - m.r);
+    for (const c of capBoxes) if (c.y2 > ly - 1 && c.y1 < ly + 15) blocks.push([c.x1 - 4, c.x2 + 4]);
+    const merged = [];
+    for (const [a, z] of blocks.sort((p, q) => p[0] - q[0])) {
+      const last = merged[merged.length - 1];
+      if (last && a <= last[1]) last[1] = Math.max(last[1], z); else merged.push([a, z]);
+    }
+    const edges = [m.l, ...merged.flat(), W - m.r];
     let lx = W - m.r - lw;
     for (let k = edges.length - 2; k >= 0; k -= 2) {
-      const [a, b] = [edges[k], edges[k + 1]];
-      if (b - a >= lw + 12) { lx = k === edges.length - 2 ? b - lw : (a + b - lw) / 2; break; }
+      const [a, z] = [edges[k], edges[k + 1]];
+      if (z - a >= lw + 12) { lx = k === edges.length - 2 ? z - lw : (a + z - lw) / 2; break; }
     }
     label.setAttribute('x', lx);
     label.setAttribute('y', ly + 11);
-  }
-
-  const capIdx = capMode === 'all' && n <= 12 ? items.map((_, i) => i).filter(i => totals[i] > 0)
-    : totals.some(v => v > 0) ? [totals.indexOf(Math.max(...totals))] : [];
-  for (const i of capIdx) {
-    svgEl('text', { x: m.l + slot * (i + 0.5), y: y(totals[i]) - 6, 'text-anchor': 'middle', class: 'cap' }, svg).textContent = valueFmt(totals[i]);
   }
 
   const step = Math.max(1, Math.ceil(56 / slot));
@@ -518,9 +612,12 @@ function render() {
   const src = DATA.sources;
   const plan = DATA.plans.claude;
   const updated = DATA.updated_at ? new Date(DATA.updated_at) : null;
-  document.getElementById('updated').textContent = updated
-    ? `数字の更新 ${updated.getMonth() + 1}/${updated.getDate()} ${String(updated.getHours()).padStart(2, '0')}:${String(updated.getMinutes()).padStart(2, '0')}（${ago(updated)}）・PCが起動していれば10分ごとに集計`
-    : '';
+  // 上の帯：最後に数字が変わってから20分以内なら「稼働中」（10分ごとの集計で、AIが動いていれば数字が変わる）
+  const live = !!updated && Date.now() - updated.getTime() < 20 * 60000;
+  document.getElementById('status').classList.toggle('live', live);
+  document.getElementById('status-state').textContent = live ? '稼働中' : '待機中';
+  document.getElementById('updated').textContent = updated ? `数字の更新 ${stampOf(updated)}（${ago(updated)}）` : '';
+  document.getElementById('subtitle').textContent = `${periodLabel(rows)}の稼働時間とAPI換算`;
 
   // 期間の集計
   const days = rows.length;
@@ -534,35 +631,26 @@ function render() {
   const ratio = ccDays ? costUsd / planUsdForPeriod : 0;
   const has = se => se.src === 'claude_code' || !!(src[se.src] && (se.auto ? src[se.src].from : src[se.src].until));
 
-  // リード文
-  const lead = document.getElementById('lead');
-  const withData = SERIES.filter(has);
-  const breakdown = withData.length > 1 ? '。' + withData.map(se => `${se.name} ${hours(min[se.src])}時間`).join('・') : '';
-  const parts = [
-    `${periodLabel(rows)}で、AIと約`, el('strong', null, `${hours(minTotal)}時間`), '作業しました（1日平均',
-    el('strong', null, `${trim0(minTotal / 60 / days)}時間`), `${breakdown}）。`,
-  ];
-  if (ccDays) {
-    parts.push('Claude CodeをAPIで同じだけ使うと', el('strong', null, fmtYen(yen(costUsd))),
-      `かかる量です（${ccDays < days ? `記録のある${md(ccFrom)}からの` : '同じ期間の'}${plan.name}の料金 ${fmtYen(yen(planUsdForPeriod))} の`,
-      el('strong', null, `約${trim0(ratio)}倍`), '）。');
-  }
-  const gaps = chatGapNote(rows);
-  if (gaps) parts.push(el('span', 'aside', gaps));
-  lead.replaceChildren(...parts);
+  // 上の2枚
+  const b = toBuckets(rows);
+  renderKpis({ rows, b, days, minTotal, costUsd, ccFrom, ccDays, ratio, plan });
 
   // 作業時間（SERIESを積み上げ）
-  const b = toBuckets(rows);
   const codexFrom = src.codex && src.codex.from;
   const tot = it => SERIES.reduce((t, se) => t + it[se.key], 0);
   const maxItem = b.list.reduce((a, it) => (tot(it) > a.t ? { t: tot(it), it } : a), { t: -1 });
   document.getElementById('note-hours').textContent =
-    `1日平均 ${trim0(minTotal / 60 / days)}時間。いちばん長かったのは ${maxItem.it ? maxItem.it.title : '-'} の ${trim0(maxItem.t)}時間。` +
+    `いちばん長かったのは ${maxItem.it ? maxItem.it.title : '-'} の ${trim0(maxItem.t)}時間。` +
     (b.unit === '週' ? '（長い期間は週ごとに合計）' : '') +
     (ccFrom && rows[0].date < ccFrom ? `Claude Codeは${md(ccFrom)}より前の記録がPCに残っていないため、それより前は入っていません。` : '') +
     (codexFrom && rows[0].date < codexFrom ? `Codexは${md(codexFrom)}からの記録です。` : '');
   const daily = b.unit === '日';
-  const legend = STACK.map(se => { const i = el('i'); i.style.background = se.color; return el('span', null, i, se.name); });
+  document.getElementById('hours-sub').textContent = `${b.unit}ごとの内訳（延べ時間）`;
+  // 凡例に期間の合計も出す（大きな数字の下の内訳の代わり）
+  const legend = STACK.map(se => {
+    const i = el('i'); i.style.background = se.color;
+    return el('span', null, i, se.name, el('b', null, has(se) ? `${hours(min[se.src])}時間` : '未取込'));
+  });
   if (daily) legend.push(el('span', null, el('i', 'offday'), '土日祝'));
   document.getElementById('legend-hours').replaceChildren(...legend);
   columnChart(document.getElementById('chart-hours'), {
@@ -593,6 +681,102 @@ function render() {
   renderSources();
 }
 
+function setNum(id, n, unit) { document.getElementById(id).replaceChildren(n, el('span', 'u', unit)); }
+function footNote(id, text) {
+  document.getElementById(id).replaceChildren(...(text ? [el('p', null, icon('info'), el('span', null, text))] : []));
+}
+// 点の推移：1列＝1日（長い期間は1週）。点の数は、いちばん多い日を6段としたときの段数。濃い点は直近の数日
+function dotMatrix(host, values, hot) {
+  host.replaceChildren();
+  const n = values.length;
+  if (!n) return;
+  const W = Math.max(200, host.clientWidth), L = 6;
+  const px = W / n, r = Math.max(0.9, Math.min(2.6, px * 0.3)), py = Math.max(r * 2 + 2.6, 5.5);
+  const H = Math.ceil(py * L);
+  const max = Math.max(...values, 1e-9);
+  const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, focusable: 'false' }, host);
+  values.forEach((v, i) => {
+    const cnt = v > 0 ? Math.max(1, Math.round((v / max) * L)) : 0;
+    const fill = cnt === 0 ? 'var(--dot-faint)' : i >= n - hot ? 'var(--text-primary)' : 'var(--dot)';
+    for (let k = 0; k < Math.max(cnt, 1); k++) {
+      svgEl('circle', { cx: px * (i + 0.5), cy: H - py * (k + 0.5), r, fill }, svg);
+    }
+  });
+}
+// 点の数で比べる：1つ＝月額1か月分（多すぎるときは2か月分、4か月分…）。濃い点が実際に払った分。
+// 端数は1/4きざみで、点の左側だけ塗る（半月の形）
+function unitDots(host, total, paid) {
+  host.replaceChildren();
+  let per = 1;
+  while (total / per > 48) per *= 2;
+  const q = x => Math.round(x * 4) / 4;
+  const T = Math.max(0.25, q(total / per)), P = Math.min(T, q(paid / per));
+  const N = Math.ceil(T);
+  const W = Math.max(200, host.clientWidth), r = 5, gap = 5, pitch = r * 2 + gap;
+  const perRow = Math.max(1, Math.floor((W + gap) / pitch));
+  const H = Math.ceil(N / perRow) * pitch - gap;
+  const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, focusable: 'false' }, host);
+  const defs = svgEl('defs', {}, svg);
+  const uid = 'ud' + Math.random().toString(36).slice(2, 8);
+  for (let i = 0; i < N; i++) {
+    const cx = (i % perRow) * pitch + r, cy = Math.floor(i / perRow) * pitch + r;
+    const part = (frac, fill, id) => {
+      if (frac <= 0) return;
+      const a = { cx, cy, r, fill };
+      if (frac < 1) {
+        const cp = svgEl('clipPath', { id }, defs);
+        svgEl('rect', { x: cx - r, y: cy - r, width: 2 * r * frac, height: 2 * r }, cp);
+        a['clip-path'] = `url(#${id})`;
+      }
+      svgEl('circle', a, svg);
+    };
+    if (T - i < 1) svgEl('circle', { cx, cy, r, fill: 'var(--dot-faint)' }, svg);
+    part(Math.min(1, T - i), 'var(--dot)', `${uid}t${i}`);
+    part(Math.max(0, Math.min(1, P - i)), 'var(--text-primary)', `${uid}p${i}`);
+  }
+  return per;
+}
+function renderKpis({ rows, b, days, minTotal, costUsd, ccFrom, ccDays, ratio, plan }) {
+  // 1枚目：AI稼働時間
+  setNum('kpi-hours-num', hours(minTotal), '時間');
+  document.getElementById('kpi-hours-badge').textContent = `1日平均 ${trim0(minTotal / 60 / days)}時間`;
+  document.getElementById('kpi-hours-label').textContent = '合計（延べ時間）';
+  const daily = b.unit === '日';
+  const tot = it => SERIES.reduce((t, se) => t + (it[se.key] || 0), 0);
+  const hot = Math.min(b.list.length, daily ? 7 : 4);
+  dotMatrix(document.getElementById('kpi-hours-viz'), b.list.map(tot), hot);
+  const hotHours = b.list.slice(-hot).reduce((t, it) => t + tot(it), 0);
+  document.getElementById('kpi-hours-cap').replaceChildren(
+    el('span', null, `${md(b.list[0].firstDate)}〜${md(rows[rows.length - 1].date)}`),
+    el('span', null, el('i', 'key'), `直近${hot}${daily ? '日' : '週'} `, el('b', null, `${trim0(hotHours)}時間`)));
+  footNote('kpi-hours-foot', chatGapNote(rows));
+
+  // 2枚目：API換算（Claude Codeの記録がある日数ぶんの月額と比べる）
+  const planYen = yen(plan.monthly_usd);
+  const planTxt = fmtYen(planYen).replace('約', '');
+  const viz = document.getElementById('kpi-cost-viz'), cap = document.getElementById('kpi-cost-cap');
+  if (!ccDays) {
+    document.getElementById('kpi-cost-num').replaceChildren('—');
+    document.getElementById('kpi-cost-badge').textContent = '';
+    document.getElementById('kpi-cost-label').textContent = 'この期間はClaude Codeの記録がありません';
+    viz.replaceChildren(); cap.replaceChildren(); footNote('kpi-cost-foot', '');
+    return;
+  }
+  const v = yen(costUsd);
+  if (v >= 10000) setNum('kpi-cost-num', big(v / 10000), '万円'); else setNum('kpi-cost-num', num(v), '円');
+  document.getElementById('kpi-cost-badge').textContent = `月額の${trim0(ratio)}倍`;
+  document.getElementById('kpi-cost-label').textContent =
+    `Claude CodeをAPIで使った場合の概算${ccDays < days ? `（記録のある${md(ccFrom)}〜）` : ''}`;
+  if (ratio >= 1) {
+    const per = unitDots(viz, v / planYen, ccDays / 30.4);
+    cap.replaceChildren(el('span', null, `点1つ＝月額${per}か月分（${fmtYen(planYen * per).replace('約', '')}）`),
+      el('span', null, el('i', 'key'), '実際に払った分'));
+  } else {
+    viz.replaceChildren(); cap.replaceChildren(el('span', null, 'この期間は、APIで使うより月額のほうが高い計算です'));
+  }
+  footNote('kpi-cost-foot', `${plan.name}（${planTxt}/月）・1ドル${DATA.usd_jpy}円で換算`);
+}
+
 function chatGapNote(rows) {
   const last = rows[rows.length - 1].date;
   const notes = [];
@@ -602,7 +786,7 @@ function chatGapNote(rows) {
     else if (s.until < last) notes.push(`${se.name}は${md(s.until)}まで`);
   }
   if (!notes.length) return '';
-  return `※ チャットのデータ：${notes.join('、')}（エクスポートを取り込むと反映されます）`;
+  return `チャットのデータ：${notes.join('、')}（エクスポートを取り込むと反映されます）`;
 }
 
 const hcell = (se, first, last, minutes) => el('td', null, missing(se, first, last) ? '—' : `${hours(minutes)}時間`);
@@ -637,24 +821,27 @@ function renderTables(rows, ms, planYen) {
 function renderSources() {
   const s = DATA.sources;
   const ul = document.getElementById('sources');
-  const item = (name, state) => el('li', null, el('span', 'name', name), el('span', 'state', state));
+  const LOOK = { claude_code: ['var(--s-cc)', 'term'], codex: ['var(--s-codex)', 'term'], claude_chat: ['var(--s-web)', 'chat'], chatgpt: ['var(--s-gpt)', 'chat'] };
+  const tile = src => { const t = el('span', 'tile', icon(LOOK[src][1])); t.style.background = LOOK[src][0]; return t; };
+  const badge = (text, ok) => el('span', ok ? 'badge ok' : 'badge', text);
+  const item = (src, name, state, bdg) => el('li', null, tile(src), el('span', 'txt', el('span', 'name', name), el('span', 'state', state)), bdg);
   const cc = s.claude_code;
-  const chat = x => x && x.until ? `${md(x.until)}までのデータ（${x.imported_at ? new Date(x.imported_at).toLocaleDateString('ja-JP') + 'に取り込み' : ''}）` : '未取り込み。下の手順でエクスポートしてください';
+  const chatState = x => x && x.until ? `${md(x.until)}までのデータ（${x.imported_at ? new Date(x.imported_at).toLocaleDateString('ja-JP') + 'に取り込み' : ''}）` : '未取り込み。下の手順でエクスポートしてください';
   const range = (from, until) => from ? `${md(from)}〜${md(until)}の記録` : '記録なし';
-  const stamp = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const stamp = t => stampOf(new Date(t));
   const unpriced = cc.unpriced_models && cc.unpriced_models.length ? `。料金表にないモデル（API換算に含めていない）：${cc.unpriced_models.join(', ')}` : '';
-  // Claude Code は集計を入れたPCごとに1行（古いデータで pcs がないときは1行にまとめる）
+  // Claude Code・Codex は集計を入れたPCごとに1行（古いデータで pcs がないときは1行にまとめる）
   const pcs = DATA.pcs && DATA.pcs.length ? DATA.pcs : [{ name: '', cc_from: cc.from, cc_until: cc.until }];
-  const ccItems = pcs.map((p, i) => item(p.name ? `Claude Code（${p.name}）` : 'Claude Code',
-    `自動（10分ごと）。${range(p.cc_from, p.cc_until)}` + (p.updated_at ? `。最後に数字が変わったのは${stamp(p.updated_at)}` : '') +
-    (i === pcs.length - 1 ? unpriced : '')));
-  const codexItems = pcs.map(p => item(p.name ? `Codex（${p.name}）` : 'Codex',
-    `自動（10分ごと）。${range(p.codex_from, p.codex_until)}`));
+  const ccItems = pcs.map((p, i) => item('claude_code', p.name ? `Claude Code（${p.name}）` : 'Claude Code',
+    range(p.cc_from, p.cc_until) + (p.updated_at ? `・最終更新 ${stamp(p.updated_at)}` : '') +
+    (i === pcs.length - 1 ? unpriced : ''), badge('自動', true)));
+  const codexItems = pcs.map(p => item('codex', p.name ? `Codex（${p.name}）` : 'Codex',
+    range(p.codex_from, p.codex_until), badge('自動', true)));
   ul.replaceChildren(
     ...ccItems,
     ...codexItems,
-    item('claude.ai', chat(s.claude_chat)),
-    item('ChatGPT', chat(s.chatgpt)),
+    item('claude_chat', 'claude.ai', chatState(s.claude_chat), badge(s.claude_chat && s.claude_chat.until ? '取込済' : '未取込')),
+    item('chatgpt', 'ChatGPT', chatState(s.chatgpt), badge(s.chatgpt && s.chatgpt.until ? '取込済' : '未取込')),
   );
   const method = document.getElementById('method');
   const li = t => el('li', null, t);
