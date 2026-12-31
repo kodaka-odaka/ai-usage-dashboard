@@ -23,6 +23,14 @@ import zipfile
 from collections import defaultdict
 from pathlib import Path
 
+try:
+    from compression import zstd  # Python 3.14 以降
+except ImportError:
+    try:
+        from backports import zstd
+    except ImportError:
+        zstd = None
+
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / "state"
 DATA_DIR = ROOT / "docs" / "data"
@@ -327,6 +335,7 @@ def collect_claude_code(cfg, prices):
 
 # ---------- Codex ----------
 TOKEN_KEYS = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
+CODEX_READ_ERRORS = (OSError, EOFError) + ((zstd.ZstdError,) if zstd else ())
 
 
 def summarize_codex_file(path):
@@ -340,7 +349,8 @@ def summarize_codex_file(path):
     times, prompts, legacy_prompts = [], [], []
     usage_by_id = {}
     totals = []  # token_usage_record がない古い版の記録用：token_count の累計
-    with open(path, encoding="utf-8", errors="replace") as fh:
+    opener = zstd.open if path.suffix == ".zst" else open
+    with opener(path, "rt", encoding="utf-8", errors="replace") as fh:
         for line in fh:
             try:
                 d = json.loads(line)
@@ -392,7 +402,7 @@ def summarize_codex_file(path):
         day["codex_output"] += u.get("output_tokens") or 0
         day["codex_responses"] += 1
 
-    if not isinstance(source, dict) and times:
+    if times and not (isinstance(source, dict) and "subagent" in source):
         for t in prompts or legacy_prompts:
             days[local_date(t)]["codex_prompts"] += 1
         for day, minutes in active_minutes(times).items():
@@ -410,25 +420,41 @@ def collect_codex(cfg):
     if state.get("version") != CODEX_STATE_VERSION:
         state = {"version": CODEX_STATE_VERSION, "files": {}}
     files = state["files"]
-    changed = 0
-    # sessions/年/月/日/rollout-….jsonl。アーカイブすると archived_sessions/ に移るので、場所ではなくファイル名で見分ける
+    changed = skipped = unreadable = 0
+    # 移動・圧縮の前後で同じセッションを二重に数えない。両方あれば追記される非圧縮版を優先。
+    paths = {}
     for sub in ("sessions", "archived_sessions"):
         folder = base / sub
-        if not folder.exists():
+        for f in folder.rglob("*.jsonl*"):
+            if f.name.endswith(".jsonl"):
+                paths[f.name] = f
+            elif f.name.endswith(".jsonl.zst"):
+                paths.setdefault(f.stem, f)
+    for name, f in paths.items():
+        if f.suffix == ".zst" and zstd is None:
+            skipped += 1
             continue
-        for f in folder.glob("**/*.jsonl"):
+        old = files.get(name, {})
+        try:
             st = f.stat()
-            sig = f"{st.st_size}:{int(st.st_mtime)}"
-            if files.get(f.name, {}).get("sig") == sig:
+            sig = f"{f.suffix}:{st.st_size}:{st.st_mtime_ns}"
+            if old.get("sig") == sig:
                 continue
             new = summarize_codex_file(f)
-            # 記録は後ろに足されていくものなので、前より小さい日は記録が短くなったとみなし、前の数字を残す
-            for day, vals in files.get(f.name, {}).get("days", {}).items():
-                cur = new["days"].setdefault(day, {})
-                for k, v in vals.items():
-                    cur[k] = max(cur.get(k, 0), v)
-            files[f.name] = {"sig": sig, **new}
-            changed += 1
+        except CODEX_READ_ERRORS:  # 圧縮・移動の途中など。今回の数字は置き換えず、次回読み直す
+            unreadable += 1
+            continue
+        # 記録が前より短くなった日も、前の数字を残す
+        for day, vals in old.get("days", {}).items():
+            cur = new["days"].setdefault(day, {})
+            for k, v in vals.items():
+                cur[k] = max(cur.get(k, 0), v)
+        files[name] = {"sig": sig, **new}
+        changed += 1
+    if skipped:
+        log(f"Codex: 圧縮記録 {skipped}件の読み取りをスキップ。python -m pip install backports.zstd で対応できます")
+    if unreadable:
+        log(f"Codex: 読めなかった記録 {unreadable}件は次回再試行")
     save_json(state_path, state)  # 消えたファイルの集計も残しておく
 
     daily = defaultdict(lambda: defaultdict(float))
@@ -577,7 +603,8 @@ def build_pc_file(me, cc_daily, unpriced, codex_daily, chat_daily, chat_info):
                 if v:
                     daily.setdefault(day, {})[f] = v
     cc_dates = [d for d, v in cc_daily.items() if v.get("cc_responses")]
-    codex_dates = [d for d, v in codex_daily.items() if v.get("codex_responses")]
+    codex_dates = [d for d, v in codex_daily.items()
+                   if v.get("codex_responses") or v.get("codex_prompts") or v.get("codex_minutes")]
     return {
         "pc_id": me["pc_id"],
         "pc_name": me["pc_name"],
@@ -661,19 +688,24 @@ def merge_pcs(cfg, prices_data):
         until = pick([i.get("until") for i in infos], max)
         sources[kind] = {"until": until, "imported_at": pick([i.get("imported_at") for i in infos], max)}
 
+    def pc_info(pc):
+        cc, cx = pc.get("claude_code") or {}, pc.get("codex") or {}
+        last = pc["daily"].get(cx.get("until"), {})
+        return {
+            "name": pc.get("pc_name") or "PC",
+            "cc_from": cc.get("from"), "cc_until": cc.get("until"),
+            "codex_from": cx.get("from"), "codex_until": cx.get("until"),
+            "codex_last_minutes": last.get("codex_minutes", 0),
+            "updated_at": pc.get("updated_at"),
+        }
+
     return {
         "plans": cfg["plans"],
         "usd_jpy": cfg["usd_jpy"],
         "prices_checked_at": prices_data.get("checked_at"),
         "gap_minutes": GAP_MINUTES,
         "sources": sources,
-        "pcs": sorted(({"name": pc.get("pc_name") or "PC",
-                        "cc_from": (pc.get("claude_code") or {}).get("from"),
-                        "cc_until": (pc.get("claude_code") or {}).get("until"),
-                        "codex_from": (pc.get("codex") or {}).get("from"),
-                        "codex_until": (pc.get("codex") or {}).get("until"),
-                        "updated_at": pc.get("updated_at")} for pc in pcs),
-                      key=lambda x: x["name"]),
+        "pcs": sorted(map(pc_info, pcs), key=lambda x: x["name"]),
         "daily": rows,
     }
 

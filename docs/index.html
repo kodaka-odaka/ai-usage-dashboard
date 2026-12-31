@@ -363,6 +363,8 @@ const num = n => Math.round(n).toLocaleString('ja-JP');
 const trim0 = x => String(+x.toFixed(1));
 const big = x => x >= 100 ? num(x) : trim0(x);
 const hours = min => big(min / 60);
+// 3分未満の稼働が「0時間」に丸められないようにする
+const duration = min => min > 0 && min < 3 ? `${trim0(min)}分` : `${hours(min)}時間`;
 const yen = usd => usd * DATA.usd_jpy;
 function fmtYen(v) {
   if (v >= 10000) return `約${big(v / 10000)}万円`;
@@ -649,13 +651,13 @@ function render() {
   // 凡例に期間の合計も出す（大きな数字の下の内訳の代わり）
   const legend = STACK.map(se => {
     const i = el('i'); i.style.background = se.color;
-    return el('span', null, i, se.name, el('b', null, has(se) ? `${hours(min[se.src])}時間` : '未取込'));
+    return el('span', null, i, se.name, el('b', null, has(se) ? duration(min[se.src]) : '未取込'));
   });
   if (daily) legend.push(el('span', null, el('i', 'offday'), '土日祝'));
   document.getElementById('legend-hours').replaceChildren(...legend);
   columnChart(document.getElementById('chart-hours'), {
     items: b.list, series: STACK,
-    axisFmt: v => `${trim0(v)}時間`, valueFmt: v => `${trim0(v)}時間`, capMode: 'max',
+    axisFmt: v => `${trim0(v)}時間`, valueFmt: v => duration(v * 60), capMode: 'max',
     shade: daily ? it => it.off : null,
     ariaLabel: `${b.unit}ごとのAIとの作業時間（${SERIES.map(se => se.name).join('・')}）の積み上げ棒グラフ。${daily ? '土日祝は背景に薄い影。' : ''}数値は下の表にあります。`,
   });
@@ -789,7 +791,7 @@ function chatGapNote(rows) {
   return `チャットのデータ：${notes.join('、')}（エクスポートを取り込むと反映されます）`;
 }
 
-const hcell = (se, first, last, minutes) => el('td', null, missing(se, first, last) ? '—' : `${hours(minutes)}時間`);
+const hcell = (se, first, last, minutes) => el('td', null, missing(se, first, last) ? '—' : duration(minutes));
 const ccMissing = (first, last) => missing(SERIES[0], first, last);
 const ccPartial = mo => { const f = DATA.sources.claude_code.from; return f && mo.firstDate < f ? ` ※${md(f)}〜` : ''; };
 function renderTables(rows, ms, planYen) {
@@ -835,8 +837,12 @@ function renderSources() {
   const ccItems = pcs.map((p, i) => item('claude_code', p.name ? `Claude Code（${p.name}）` : 'Claude Code',
     range(p.cc_from, p.cc_until) + (p.updated_at ? `・最終更新 ${stamp(p.updated_at)}` : '') +
     (i === pcs.length - 1 ? unpriced : ''), badge('自動', true)));
-  const codexItems = pcs.map(p => item('codex', p.name ? `Codex（${p.name}）` : 'Codex',
-    range(p.codex_from, p.codex_until), badge('自動', true)));
+  const codexItems = pcs.map(p => {
+    const state = p.codex_until && p.codex_last_minutes != null
+      ? `最終利用 ${md(p.codex_until)}（当日 ${p.codex_last_minutes}分）・${md(p.codex_from)}からの記録`
+      : range(p.codex_from, p.codex_until);
+    return item('codex', p.name ? `Codex（${p.name}）` : 'Codex', state, badge('自動', true));
+  });
   ul.replaceChildren(
     ...ccItems,
     ...codexItems,
