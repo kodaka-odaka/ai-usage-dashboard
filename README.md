@@ -47,6 +47,9 @@ Codexが古い記録を圧縮した場合も、元の `.jsonl` と `.jsonl.zst` 
 # 手動で更新
 python update.py
 
+# ローカルの記録だけ集計し、GitHubに送らずに確認
+python update.py --no-push
+
 # 自動更新の登録（PCごとに1回だけ）／解除
 powershell -ExecutionPolicy Bypass -File setup_task.ps1 -PcName "ThinkPad"
 Unregister-ScheduledTask -TaskName AIUsageDashboard -Confirm:$false
@@ -66,6 +69,9 @@ Unregister-ScheduledTask -TaskName AIUsageDashboard -Confirm:$false
 コードを直すときは1台で直してpushすれば、ほかのPCは次の集計のときにpullして新しい版で動く。コードを編集中（コミットしていない変更がある）のPCは、その間だけ同期を見送る。
 
 ## 補足
+
+- このPCの集計日時とGitHubの表示がずれたときは、まず `state/update.log` の最後を確認する。同期の失敗はタスクの終了コード1として記録する。`git add` に失敗した場合は、その回の同期をそこで止め、次回に再試行する。
+- `index.lock` のエラーが続くときは、Gitやエディターの操作が終わっていることと、同じロックが残り続けていることを確認する。変更を退避してから古いロックだけをリポジトリの外に移す。更新スクリプトはロックを自動で削除しない。
 
 - Claude Codeは初期設定で30日より古い記録を消すが、集計結果は `state/` に残るので、ダッシュボードの過去分は消えない。同じ会話の記録があとから短くなったときも、一度数えた分は残す（`update.log` に「記録が前より短くなっていた」と出る）
 - PCが寝ている間は更新されない。起きたあと最初の時刻に追いつく

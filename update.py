@@ -736,48 +736,63 @@ def git(*args):
                           encoding="utf-8", errors="replace", creationflags=flags)
 
 
-def other_changes():
-    """docs/data/ 以外で、コミットしていない変更（コードを編集中など）があるか"""
-    lines = git("status", "--porcelain", "--untracked-files=no").stdout.splitlines()
-    return [ln for ln in lines if ln[3:].strip('"') and not ln[3:].strip('"').startswith("docs/data/")]
+class SyncError(RuntimeError):
+    """同期の失敗をログとタスクの終了コードに反映する。"""
 
 
-def commit_data():
-    git("add", "docs/data")
-    if git("diff", "--cached", "--quiet").returncode == 0:
-        return True
-    r = git("commit", "-q", "-m", f"data: {dt.datetime.now():%Y-%m-%d %H:%M}")
-    return r.returncode == 0
+def checked_git(*args, ok=(0,)):
+    r = git(*args)
+    if r.returncode not in ok:
+        detail = (r.stderr or r.stdout).strip()[:400]
+        raise SyncError(f"git {args[0]} 失敗 ({r.returncode}): {detail}")
+    return r
 
 
-def publish(cfg, prices_data):
+def other_changes(paths):
+    """自動生成する2ファイル以外は、ステージ済みの変更も含めて触れない。"""
+    status = checked_git("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=no")
+    return any(line[3:] not in paths for line in status.stdout.split("\0") if line)
+
+
+def commit_data(paths):
+    # add が失敗したときに、空のステージを「変更なし」と取り違えない。
+    checked_git("add", "--", *paths)
+    diff = checked_git("diff", "--cached", "--quiet", "--", *paths, ok=(0, 1))
+    if diff.returncode == 1:
+        checked_git("commit", "-q", "-m", f"data: {dt.datetime.now():%Y-%m-%d %H:%M}", "--", *paths)
+
+
+def publish(cfg, prices_data, mine):
     """自分の分をコミット → 他のPCの分を pull → 足し直して push。
 
     usage.json は全PCが書くので、pull でぶつかったら一旦どちらかを残し（.gitattributes の
     merge=keepours）、すぐ pcs/ から作り直す。自分の pcs/<ID>.json は自分しか書かないのでぶつからない。
     """
-    if not (ROOT / ".git").exists() or not git("remote").stdout.strip():
+    if not (ROOT / ".git").exists() or not checked_git("remote").stdout.strip():
         return "GitHub未接続のためpushなし"
-    if other_changes():
-        return "コードに未コミットの変更があるため、同期は次回に見送り"
-    git("config", "merge.keepours.driver", "true")
-    if not commit_data():
-        return "commit失敗"
+    git_dir = Path(checked_git("rev-parse", "--absolute-git-dir").stdout.strip())
+    if any((git_dir / name).exists() for name in
+           ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")):
+        raise SyncError("Gitの操作が進行中のため同期を見送り")
+    paths = [p.relative_to(ROOT).as_posix() for p in (mine, OUT)]
+    if other_changes(paths):
+        return "集計対象外のファイルに未コミットの変更があるため、同期は次回に見送り"
+    commit_data(paths)
     for _ in range(3):
-        r = git("pull", "--rebase", "-q")
+        r = git("-c", "merge.keepours.driver=true", "pull", "--rebase", "-q")
         if r.returncode != 0:
-            git("rebase", "--abort")
-            return "pull失敗: " + (r.stderr or r.stdout).strip()[:300]
+            if any((git_dir / name).exists() for name in ("rebase-merge", "rebase-apply")):
+                checked_git("rebase", "--abort")
+            raise SyncError("pull失敗: " + (r.stderr or r.stdout).strip()[:300])
         regenerate(cfg, prices_data)
-        if not commit_data():
-            return "commit失敗"
-        if git("rev-list", "--count", "@{u}..HEAD").stdout.strip() in ("", "0"):
+        commit_data(paths)
+        if checked_git("rev-list", "--count", "@{u}..HEAD").stdout.strip() == "0":
             return "変化なし"
         r = git("push", "-q")
         if r.returncode == 0:
             return "push済み"
         # 同じタイミングで他のPCが push していた → もう一度 pull から
-    return "push失敗: " + r.stderr.strip()[:300]
+    raise SyncError("push失敗: " + r.stderr.strip()[:300])
 
 
 def main():
@@ -797,12 +812,15 @@ def main():
     if unpriced:
         log(f"料金表にないモデル（API換算に含めていない）: {', '.join(unpriced)}")
     if cfg.get("git_push", True) and "--no-push" not in sys.argv:
-        log(publish(cfg, prices_data))
+        log(publish(cfg, prices_data, mine))
 
 
 if __name__ == "__main__":
     try:
         main()
+    except SyncError as e:
+        log(f"同期エラー: {e}")
+        sys.exit(1)
     except Exception:
         log("エラー:\n" + traceback.format_exc())
         sys.exit(1)
